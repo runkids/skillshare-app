@@ -39,7 +39,9 @@ function readCliLocale(): string | null {
   }
 }
 
-type Status = 'loading' | 'ready' | 'error' | 'server-down';
+// `stopped`: the supervisor gave up on the server (`server-stopped`), so a passing probe does
+// not bring the view back. `server-down`: probes failed, and one that passes does.
+type Status = 'loading' | 'ready' | 'error' | 'server-down' | 'stopped';
 
 const WRAP = 'w-full max-w-[520px] flex flex-col motion-safe:animate-[fadeInUp_200ms_ease-out]';
 const HEADING = 'm-0 text-[var(--ink)]';
@@ -113,8 +115,6 @@ export default function CliWebView() {
   const failCount = useRef(0);
   const pollRef = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
   const startAttempted = useRef(false);
-  // The supervisor gave up on the server (`server-stopped`): a probe that passes does not bring it back.
-  const gaveUp = useRef(false);
   // The page the CLI UI last reported (CLI versions that post `route-change`).
   const framePathRef = useRef<string | null>(null);
   // A reload reopens that page; `mount` is the iframe key it applies to.
@@ -271,7 +271,6 @@ export default function CliWebView() {
       setIframeUrl(`http://localhost:${appInfo.serverPort}`);
       setStatus('ready');
       failCount.current = 0;
-      gaveUp.current = false;
       startAttempted.current = false;
       return;
     }
@@ -304,7 +303,6 @@ export default function CliWebView() {
   // Reload the iframe at the page the CLI UI last reported.
   const reopenFrame = useEffectEvent(() => {
     failCount.current = 0;
-    gaveUp.current = false;
     setError(null);
     setStatus('ready');
     const path = framePathRef.current;
@@ -317,13 +315,16 @@ export default function CliWebView() {
   useEffect(() => {
     if ((status !== 'ready' && status !== 'server-down') || !iframeUrl) return;
     const down = status === 'server-down';
+    let live = true;
     pollRef.current = setInterval(
       async () => {
         const healthy = await tauriBridge.healthCheck().catch(() => false);
+        // A probe that answers after the status moved on (e.g. to `stopped`) must not override it.
+        if (!live) return;
         if (!healthy) {
           failCount.current++;
           if (failCount.current >= HEALTH_FAIL_THRESHOLD) setStatus('server-down');
-        } else if (down && !gaveUp.current) {
+        } else if (down) {
           reopenFrame();
         } else {
           failCount.current = 0;
@@ -331,7 +332,10 @@ export default function CliWebView() {
       },
       down ? DOWN_POLL_INTERVAL : HEALTH_POLL_INTERVAL
     );
-    return () => clearInterval(pollRef.current);
+    return () => {
+      live = false;
+      clearInterval(pollRef.current);
+    };
   }, [status, iframeUrl]);
 
   // The backend restarts a server that exited on its own, possibly on another port,
@@ -344,13 +348,11 @@ export default function CliWebView() {
       setError(null);
       setStatus('ready');
       failCount.current = 0;
-      gaveUp.current = false;
       void refreshAppInfo();
     });
     const stopped = listen('server-stopped', () => {
-      gaveUp.current = true;
       setError('The server kept exiting, so it was not restarted again. See server.log.');
-      setStatus('server-down');
+      setStatus('stopped');
     });
     return () => {
       void restarted.then((off) => off());
@@ -382,7 +384,6 @@ export default function CliWebView() {
       setIframeUrl(`http://localhost:${port}`);
       setStatus('ready');
       failCount.current = 0;
-      gaveUp.current = false;
       await refreshAppInfo();
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
@@ -445,8 +446,8 @@ export default function CliWebView() {
   }
 
   // Error or server-down state
-  if (status === 'error' || status === 'server-down') {
-    const down = status === 'server-down';
+  if (status === 'error' || status === 'server-down' || status === 'stopped') {
+    const down = status !== 'error';
     return (
       <div className="flex-1 flex items-center justify-center p-8 bg-[var(--bg)]">
         <section
