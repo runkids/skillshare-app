@@ -51,8 +51,8 @@ How the Rust backend in `src-tauri/` fits together.
 - `stop` takes `lifecycle` and calls `end_generation`.
 - `launch` runs these steps in order:
   1. Kill the tracked child.
-  2. Probe ports from `preferred_port` (default 19420) to +10 by TCP connect.
-  3. Kill an orphaned server.
+  2. Kill an orphaned server, so its port is free for the probe.
+  3. Probe ports from `preferred_port` (default 19420) to +10 by TCP connect.
   4. Spawn with `build_env_for_child`, sending output to `server.log` (truncated each start).
   5. Write the pidfile.
   6. Poll the health check every 500 ms, 120 tries (60s). On failure, the error includes the last 20 lines of `server.log`.
