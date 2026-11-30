@@ -21,22 +21,31 @@ pub fn command(program: impl AsRef<OsStr>) -> tokio::process::Command {
 pub fn end_with_app(child: &tokio::process::Child) {
     #[cfg(unix)]
     if let Some(pid) = child.id() {
-        if let Err(e) = watch_for_exit(std::process::id(), pid) {
-            log::warn!("Cannot tie the server to the app's lifetime: {e}");
+        if let Err(e) = kill_when_app_ends(std::process::id(), pid) {
+            log::warn!("{UNTIED}: {e}");
         }
     }
     #[cfg(windows)]
     job::assign(child);
 }
 
-/// Start a shell that waits until `app` or `child` is gone and sends `child` SIGTERM if
-/// `app` went first. macOS has no parent-death signal, so a separate process has to watch.
+const UNTIED: &str = "Cannot tie the server to the app's lifetime";
+
+/// Start a shell that, while `child_pid` lives, checks `app_pid` every 2 s and sends the
+/// child SIGTERM once the app is gone. macOS has no parent-death signal, so a separate
+/// process has to watch.
 #[cfg(unix)]
-fn watch_for_exit(app: u32, child: u32) -> std::io::Result<tokio::process::Child> {
-    const WATCH: &str = "while kill -0 \"$1\" 2>/dev/null && kill -0 \"$2\" 2>/dev/null; \
-         do sleep 2; done; kill -0 \"$1\" 2>/dev/null || kill -TERM \"$2\" 2>/dev/null";
+fn kill_when_app_ends(app_pid: u32, child_pid: u32) -> std::io::Result<tokio::process::Child> {
+    const WATCH: &str = "while kill -0 \"$2\" 2>/dev/null; do \
+         kill -0 \"$1\" 2>/dev/null || { kill -TERM \"$2\"; break; }; sleep 2; done";
     command("/bin/sh")
-        .args(["-c", WATCH, "sh", &app.to_string(), &child.to_string()])
+        .args([
+            "-c",
+            WATCH,
+            "sh",
+            &app_pid.to_string(),
+            &child_pid.to_string(),
+        ])
         .envs(crate::utils::env::build_env_for_child())
         .stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null())
@@ -61,7 +70,7 @@ mod job {
     unsafe impl Send for Job {}
     unsafe impl Sync for Job {}
 
-    fn job() -> Option<HANDLE> {
+    fn kill_on_close_job() -> Option<HANDLE> {
         static JOB: OnceLock<Option<Job>> = OnceLock::new();
         JOB.get_or_init(|| unsafe {
             let job = CreateJobObjectW(std::ptr::null(), std::ptr::null());
@@ -83,15 +92,12 @@ mod job {
     }
 
     pub fn assign(child: &tokio::process::Child) {
-        let (Some(job), Some(process)) = (job(), child.raw_handle()) else {
-            log::warn!("Cannot tie the server to the app's lifetime: no job object");
+        let (Some(job), Some(process)) = (kill_on_close_job(), child.raw_handle()) else {
+            log::warn!("{}: no job object", super::UNTIED);
             return;
         };
         if unsafe { AssignProcessToJobObject(job, process) } == 0 {
-            log::warn!(
-                "Cannot tie the server to the app's lifetime: {}",
-                std::io::Error::last_os_error()
-            );
+            log::warn!("{}: {}", super::UNTIED, std::io::Error::last_os_error());
         }
     }
 }
@@ -140,7 +146,7 @@ mod tests {
     async fn a_watched_child_ends_when_the_app_ends() -> std::io::Result<()> {
         let mut app = std::process::Command::new("sleep").arg("30").spawn()?;
         let mut child = std::process::Command::new("sleep").arg("30").spawn()?;
-        let _watch = super::watch_for_exit(app.id(), child.id())?;
+        let _watch = super::kill_when_app_ends(app.id(), child.id())?;
 
         app.kill()?;
         app.wait()?;
