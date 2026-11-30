@@ -313,6 +313,7 @@ impl ServerManager {
         let child = cmd
             .spawn()
             .map_err(|e| format!("Failed to spawn server: {e}"))?;
+        crate::utils::process::end_with_app(&child);
         *self.launched.lock().await = Some((
             launch.clone(),
             crate::services::cli_manager::binary_modified_ms(cli_path),
@@ -520,10 +521,13 @@ pub(crate) fn tail(text: &str, lines: usize) -> &str {
 
 /// Check if the server health endpoint responds on the given port.
 ///
+/// `/api/health` only reports that the server answers. `/api/overview` walks every skill
+/// and checks the repositories, so it can time out on a server that is alive (issue #155).
+///
 /// The request never goes through a proxy: a system or environment proxy cannot
 /// reach this machine's loopback server, so the probe would time out (issue #141).
 pub async fn health_check(port: u16) -> bool {
-    let url = format!("http://localhost:{port}/api/overview");
+    let url = format!("http://localhost:{port}/api/health");
     let client = reqwest::Client::builder()
         .no_proxy()
         .timeout(std::time::Duration::from_secs(2))
@@ -624,16 +628,37 @@ mod tests {
 
     /// Serve `200 OK` to every request on a free loopback port.
     fn stand_in_server() -> std::io::Result<u16> {
+        serve(|_| true)
+    }
+
+    /// Serve `200 OK` to requests whose first line `ok` accepts, `404` to the rest.
+    fn serve(ok: fn(&str) -> bool) -> std::io::Result<u16> {
         let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
         let port = listener.local_addr()?.port();
         std::thread::spawn(move || {
             use std::io::{Read, Write};
             for mut stream in listener.incoming().flatten() {
-                let _ = stream.read(&mut [0; 1024]);
-                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}");
+                let mut buf = [0; 1024];
+                let n = stream.read(&mut buf).unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]);
+                let reply: &[u8] = if ok(request.lines().next().unwrap_or("")) {
+                    b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\n{}"
+                } else {
+                    b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\n\r\n"
+                };
+                let _ = stream.write_all(reply);
             }
         });
         Ok(port)
+    }
+
+    #[tokio::test]
+    async fn health_check_asks_the_health_endpoint() -> std::io::Result<()> {
+        // The overview walks every skill and can time out on a live server (issue #155).
+        let port = serve(|line| line.starts_with("GET /api/health "))?;
+
+        assert!(health_check(port).await);
+        Ok(())
     }
 
     #[tokio::test]

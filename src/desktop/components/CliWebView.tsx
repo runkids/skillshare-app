@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useEffectEvent, useRef, useCallback, useMemo } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { isTauri } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -17,6 +17,8 @@ import {
 import { formatVersion } from './settings/update-steps';
 
 const HEALTH_POLL_INTERVAL = 30_000;
+// While the server shows as down, probe more often, so the view comes back soon after it answers.
+const DOWN_POLL_INTERVAL = 5_000;
 const HEALTH_FAIL_THRESHOLD = 3;
 // How long after an iframe load (or the CLI UI's `theme-init`) its theme reports still describe
 // how the CLI UI started.
@@ -37,7 +39,9 @@ function readCliLocale(): string | null {
   }
 }
 
-type Status = 'loading' | 'ready' | 'error' | 'server-down';
+// `stopped`: the supervisor gave up on the server (`server-stopped`), so a passing probe does
+// not bring the view back. `server-down`: probes failed, and one that passes does.
+type Status = 'loading' | 'ready' | 'error' | 'server-down' | 'stopped';
 
 const WRAP = 'w-full max-w-[520px] flex flex-col motion-safe:animate-[fadeInUp_200ms_ease-out]';
 const HEADING = 'm-0 text-[var(--ink)]';
@@ -296,24 +300,42 @@ export default function CliWebView() {
     })();
   }, [appInfo?.serverPort, switching, activeProject, refreshAppInfo]);
 
-  // Health check polling when server is ready
+  // Reload the iframe at the page the CLI UI last reported.
+  const reopenFrame = useEffectEvent(() => {
+    failCount.current = 0;
+    setError(null);
+    setStatus('ready');
+    const path = framePathRef.current;
+    setReopen(path ? { mount: `${iframeUrl}-${iframeKey + 1}-${navKey}`, path } : null);
+    setIframeKey((k) => k + 1);
+  });
+
+  // Health check polling. It goes on while the server shows as down: a server that stops
+  // answering without exiting can answer again, and then the view comes back (issue #155).
   useEffect(() => {
-    if (status !== 'ready' || !iframeUrl) return;
-    pollRef.current = setInterval(async () => {
-      try {
-        const healthy = await tauriBridge.healthCheck();
-        if (healthy) {
-          failCount.current = 0;
-        } else {
+    if ((status !== 'ready' && status !== 'server-down') || !iframeUrl) return;
+    const down = status === 'server-down';
+    let live = true;
+    pollRef.current = setInterval(
+      async () => {
+        const healthy = await tauriBridge.healthCheck().catch(() => false);
+        // A probe that answers after the status moved on (e.g. to `stopped`) must not override it.
+        if (!live) return;
+        if (!healthy) {
           failCount.current++;
           if (failCount.current >= HEALTH_FAIL_THRESHOLD) setStatus('server-down');
+        } else if (down) {
+          reopenFrame();
+        } else {
+          failCount.current = 0;
         }
-      } catch {
-        failCount.current++;
-        if (failCount.current >= HEALTH_FAIL_THRESHOLD) setStatus('server-down');
-      }
-    }, HEALTH_POLL_INTERVAL);
-    return () => clearInterval(pollRef.current);
+      },
+      down ? DOWN_POLL_INTERVAL : HEALTH_POLL_INTERVAL
+    );
+    return () => {
+      live = false;
+      clearInterval(pollRef.current);
+    };
   }, [status, iframeUrl]);
 
   // The backend restarts a server that exited on its own, possibly on another port,
@@ -330,7 +352,7 @@ export default function CliWebView() {
     });
     const stopped = listen('server-stopped', () => {
       setError('The server kept exiting, so it was not restarted again. See server.log.');
-      setStatus('server-down');
+      setStatus('stopped');
     });
     return () => {
       void restarted.then((off) => off());
@@ -383,14 +405,9 @@ export default function CliWebView() {
         await handleRestart();
         return;
       }
-      failCount.current = 0;
-      setStatus('ready');
       await refreshAppInfo();
-      const path = framePathRef.current;
-      setReopen(path ? { mount: `${iframeUrl}-${iframeKey + 1}-${navKey}`, path } : null);
-      setIframeKey((k) => k + 1);
+      reopenFrame();
     })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only a reloadKey change reloads
   }, [reloadKey, handleRestart, refreshAppInfo]);
 
   if (!isTauri()) {
@@ -429,8 +446,8 @@ export default function CliWebView() {
   }
 
   // Error or server-down state
-  if (status === 'error' || status === 'server-down') {
-    const down = status === 'server-down';
+  if (status === 'error' || status === 'server-down' || status === 'stopped') {
+    const down = status !== 'error';
     return (
       <div className="flex-1 flex items-center justify-center p-8 bg-[var(--bg)]">
         <section
