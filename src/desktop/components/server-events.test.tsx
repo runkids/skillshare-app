@@ -1,11 +1,12 @@
 import { act, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import CliWebView from './CliWebView';
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (e: { payload: unknown }) => void>(),
   refresh: vi.fn(),
+  healthCheck: vi.fn(),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
@@ -19,7 +20,7 @@ vi.mock('../context/TauriContext', () => ({
   useTauri: () => ({ appInfo: { serverPort: 19420 }, refresh: mocks.refresh }),
 }));
 vi.mock('../api/tauri-bridge', () => ({
-  tauriBridge: { healthCheck: vi.fn().mockResolvedValue(true) },
+  tauriBridge: { healthCheck: mocks.healthCheck },
 }));
 vi.mock('../context/ProjectContext', () => ({
   useProjects: () => ({ switching: false, activeProject: null, reloadKey: 0 }),
@@ -29,8 +30,16 @@ function emit(event: string, payload?: unknown) {
   act(() => mocks.handlers.get(event)?.({ payload }));
 }
 
+async function probe(times: number) {
+  for (let i = 0; i < times; i++) {
+    await act(() => vi.advanceTimersByTimeAsync(30_000));
+  }
+}
+
 beforeEach(() => {
+  vi.useFakeTimers();
   mocks.handlers.clear();
+  mocks.healthCheck.mockResolvedValue(true);
   vi.stubGlobal('matchMedia', () => ({
     matches: false,
     addEventListener: vi.fn(),
@@ -41,6 +50,10 @@ beforeEach(() => {
       <CliWebView />
     </MemoryRouter>
   );
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 describe('server supervision events', () => {
@@ -54,6 +67,20 @@ describe('server supervision events', () => {
 
   it('shows the server as down when supervision gives up', () => {
     emit('server-stopped');
+    expect(screen.getByRole('alert', { name: 'Disconnected' })).toBeInTheDocument();
+  });
+
+  it('shows the server again once it answers health checks again', async () => {
+    mocks.healthCheck.mockResolvedValue(false);
+    await probe(3);
+    mocks.healthCheck.mockResolvedValue(true);
+    await probe(1);
+    expect(screen.getByTitle('skillshare UI')).toBeInTheDocument();
+  });
+
+  it('keeps the server down after supervision gave up, even if the port answers', async () => {
+    emit('server-stopped');
+    await probe(1);
     expect(screen.getByRole('alert', { name: 'Disconnected' })).toBeInTheDocument();
   });
 });
