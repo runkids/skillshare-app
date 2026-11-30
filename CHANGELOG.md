@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.2](https://github.com/runkids/skillshare-app/compare/v0.10.1...v0.10.2) (2026-11-30)
+
+
+### Bug Fixes
+
+* recover a stalled server's dashboard and stop the server when the app dies ([#156](https://github.com/runkids/skillshare-app/issues/156)) ([af1963c](https://github.com/runkids/skillshare-app/commit/af1963c6fcba76367d58417c2af0a36ff5b23853))
+
 ## [0.10.1](https://github.com/runkids/skillshare-app/compare/v0.10.0...v0.10.1) (2026-11-26)
 
 
