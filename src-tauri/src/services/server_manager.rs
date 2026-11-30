@@ -313,6 +313,7 @@ impl ServerManager {
         let child = cmd
             .spawn()
             .map_err(|e| format!("Failed to spawn server: {e}"))?;
+        crate::utils::process::end_with_app(&child);
         *self.launched.lock().await = Some((
             launch.clone(),
             crate::services::cli_manager::binary_modified_ms(cli_path),

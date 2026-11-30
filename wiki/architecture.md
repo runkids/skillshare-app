@@ -54,8 +54,9 @@ How the Rust backend in `src-tauri/` fits together.
   2. Kill an orphaned server, so its port is free for the probe.
   3. Probe ports from `preferred_port` (default 19420) to +10 by TCP connect.
   4. Spawn with `build_env_for_child`, sending output to `server.log` (truncated each start).
-  5. Write the pidfile.
-  6. Poll the health check every 500 ms, 120 tries (60s). On failure, the error includes the last 20 lines of `server.log`.
+  5. Tie the server to the app's lifetime (`utils/process.rs:end_with_app`), so a crash or force quit does not leave it holding the port. On macOS and Linux a `/bin/sh` watcher polls both pids every 2 s and sends the server SIGTERM once the app is gone; macOS has no parent-death signal. On Windows the server joins a job object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`, so the system ends it when the app process ends.
+  6. Write the pidfile.
+  7. Poll the health check every 500 ms, 120 tries (60s). On failure, the error includes the last 20 lines of `server.log`.
 - `supervise` polls `try_wait` every 1s. After an unexpected exit, it waits `RESTART_DELAYS` (1s, 2s, 5s), counting exits within `RESTART_WINDOW` (60s).
   - When exits outrun the delays, it emits `server-stopped` and gives up.
   - A restart emits `server-restarted` with the port, which may have changed.
@@ -119,7 +120,7 @@ To add a command:
 - Global config lookup follows the CLI: `SKILLSHARE_CONFIG` (exact filename), then `XDG_CONFIG_HOME/skillshare/config.yaml`, then Windows `APPDATA/skillshare/config.yaml`, otherwise `~/.config/skillshare/config.yaml` (also on macOS). Use `global_config_path` for onboarding and its parent for the Global project; `status.source.path` can be an unrelated skills repository. The onboarding check uses the actual config file even before startup repairs a stale stored path.
 - Hold `lifecycle` across start, stop and every supervised restart, so `stop()` waits for a restart in progress and kills its new process. `supervise` re-checks `generation` after taking the lock.
 - `SYNC_LOCK` (`lib.rs`) spans all of `handle_quick_sync`, so tray and auto-sync runs never overlap. Quick Sync times out after 120s; `exec` uses `kill_on_drop` so the CLI dies with it.
-- `-c /^skillshare$/` is an exact match, so the app binary (`skillshare-app`) never qualifies. There is no `lsof` on Windows, so orphan cleanup does nothing there.
+- `-c /^skillshare$/` is an exact match, so the app binary (`skillshare-app`) never qualifies. There is no `lsof` on Windows, so orphan cleanup does nothing there; the job object (launch step 5) covers it.
 - A port held by the user's own `skillshare ui` fails the TCP probe and is skipped.
 - `launch` awaits `load_login_shell_path`, because an app launched from Finder lacks the user's PATH (git, brew, agent CLIs).
 - `get_app_state` and `check` call `refresh_cached_version`, because the CLI can be upgraded outside the app. A changed binary mtime triggers a re-read.
