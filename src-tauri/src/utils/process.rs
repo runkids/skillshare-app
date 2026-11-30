@@ -55,6 +55,13 @@ fn kill_when_app_ends(app_pid: u32, child_pid: u32) -> std::io::Result<tokio::pr
 
 /// A job that kills its processes when its last handle closes, which happens when this app
 /// process ends in any way. The handle is never closed by hand.
+///
+/// Only the server is meant to be tied to the app, as on Unix, so the job lets processes
+/// leave it. The CLI (0.24+) sees `BREAKAWAY_OK` and binds itself to a nested job of its own:
+/// its foreground children (git) then stop with it, while the editor, browser and restart
+/// helper it starts with `CREATE_BREAKAWAY_FROM_JOB` leave both jobs. Without that, every
+/// editor opened from the dashboard would close when the app quits. `SILENT_BREAKAWAY_OK`
+/// keeps every child of an older CLI out of the job, as before.
 #[cfg(windows)]
 mod job {
     use std::sync::OnceLock;
@@ -62,7 +69,8 @@ mod job {
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK,
     };
 
     struct Job(HANDLE);
@@ -78,7 +86,9 @@ mod job {
                 return None;
             }
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                | JOB_OBJECT_LIMIT_BREAKAWAY_OK
+                | JOB_OBJECT_LIMIT_SILENT_BREAKAWAY_OK;
             let set = SetInformationJobObject(
                 job,
                 JobObjectExtendedLimitInformation,
