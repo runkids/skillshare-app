@@ -79,7 +79,10 @@ describe('server supervision events', () => {
   });
 
   it('keeps the server down after supervision gave up, even if the port answers', async () => {
+    mocks.healthCheck.mockResolvedValue(false);
+    await probe(3);
     emit('server-stopped');
+    mocks.healthCheck.mockResolvedValue(true);
     await probe(1);
     expect(screen.getByRole('alert', { name: 'Disconnected' })).toBeInTheDocument();
   });

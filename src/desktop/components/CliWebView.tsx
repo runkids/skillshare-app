@@ -305,6 +305,7 @@ export default function CliWebView() {
   const reopenFrame = useEffectEvent(() => {
     failCount.current = 0;
     gaveUp.current = false;
+    setError(null);
     setStatus('ready');
     const path = framePathRef.current;
     setReopen(path ? { mount: `${iframeUrl}-${iframeKey + 1}-${navKey}`, path } : null);
