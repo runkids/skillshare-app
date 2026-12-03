@@ -132,11 +132,12 @@ fn action_labels(health: &SourceHealth) -> Vec<(&'static str, String)> {
     if let Some(git) = &health.git {
         let n = git.uncommitted + git.ahead;
         // `skillshare pull` refuses uncommitted changes, so offer `push --pull` instead.
+        // Menu labels read `&` as a mnemonic marker, so this one says "and".
         if git.uncommitted > 0 && git.behind > 0 {
             return vec![(
                 "source_push_pull",
                 format!(
-                    "Push {n} Change{} & Pull {} Update{}",
+                    "Push {n} Change{} and Pull {} Update{}",
                     plural(n),
                     git.behind,
                     plural(git.behind)
@@ -534,7 +535,10 @@ mod tests {
         );
         assert_eq!(
             action_labels(&health),
-            vec![("source_push_pull", "Push 2 Changes & Pull 1 Update".into())]
+            vec![(
+                "source_push_pull",
+                "Push 2 Changes and Pull 1 Update".into()
+            )]
         );
     }
 
