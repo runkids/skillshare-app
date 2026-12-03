@@ -21,6 +21,7 @@ const ACTION_TIMEOUT: Duration = Duration::from_secs(120);
 
 const PUSH_MENU_ID: &str = "source_push";
 const PULL_MENU_ID: &str = "source_pull";
+const PUSH_PULL_MENU_ID: &str = "source_push_pull";
 
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -240,6 +241,7 @@ pub fn on_menu_event(app: &AppHandle, id: &str) {
     match id {
         PUSH_MENU_ID => spawn_action(app, &["push"], "Push"),
         PULL_MENU_ID => spawn_action(app, &["pull"], "Pull"),
+        PUSH_PULL_MENU_ID => spawn_action(app, &["push", "--pull"], "Push & Pull"),
         _ => {}
     }
 }
@@ -277,7 +279,8 @@ pub(crate) fn spawn_action(app: &AppHandle, args: &[&str], label: &'static str) 
             let _ = app.notification().builder().title(title).body(body).show();
         }
         refresh(&app, false).await;
-        if label == "Pull" && result.is_ok() {
+        let pulled = args.iter().any(|a| a == "pull" || a == "--pull");
+        if pulled && result.is_ok() {
             super::audit::run(&app).await;
         }
         crate::services::update_watch::refresh_skills(&app).await;

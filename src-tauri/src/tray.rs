@@ -131,6 +131,19 @@ fn action_labels(health: &SourceHealth) -> Vec<(&'static str, String)> {
     let mut labels = Vec::new();
     if let Some(git) = &health.git {
         let n = git.uncommitted + git.ahead;
+        // `skillshare pull` refuses uncommitted changes, so offer `push --pull` instead.
+        // Menu labels read `&` as a mnemonic marker, so this one says "and".
+        if git.uncommitted > 0 && git.behind > 0 {
+            return vec![(
+                "source_push_pull",
+                format!(
+                    "Push {n} Change{} and Pull {} Update{}",
+                    plural(n),
+                    git.behind,
+                    plural(git.behind)
+                ),
+            )];
+        }
         if n > 0 {
             labels.push(("source_push", format!("Push {n} Change{}", plural(n))));
         }
@@ -522,8 +535,46 @@ mod tests {
         );
         assert_eq!(
             action_labels(&health),
+            vec![(
+                "source_push_pull",
+                "Push 2 Changes and Pull 1 Update".into()
+            )]
+        );
+    }
+
+    fn git_health(uncommitted: usize, ahead: usize, behind: usize) -> SourceHealth {
+        SourceHealth {
+            out_of_sync_targets: Vec::new(),
+            git: Some(GitState {
+                uncommitted,
+                ahead,
+                behind,
+            }),
+        }
+    }
+
+    #[test]
+    fn clean_source_behind_the_remote_offers_pull() {
+        assert_eq!(
+            action_labels(&git_health(0, 0, 2)),
+            vec![("source_pull", "Pull 2 Updates".into())]
+        );
+    }
+
+    #[test]
+    fn uncommitted_changes_without_remote_updates_offer_push() {
+        assert_eq!(
+            action_labels(&git_health(3, 0, 0)),
+            vec![("source_push", "Push 3 Changes".into())]
+        );
+    }
+
+    #[test]
+    fn committed_work_behind_the_remote_keeps_separate_actions() {
+        assert_eq!(
+            action_labels(&git_health(0, 1, 1)),
             vec![
-                ("source_push", "Push 2 Changes".into()),
+                ("source_push", "Push 1 Change".into()),
                 ("source_pull", "Pull 1 Update".into()),
             ]
         );
