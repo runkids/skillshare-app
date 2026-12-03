@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.3](https://github.com/runkids/skillshare-app/compare/v0.10.2...v0.10.3) (2026-12-03)
+
+
+### Bug Fixes
+
+* offer push --pull in the tray when local changes block a pull ([#158](https://github.com/runkids/skillshare-app/issues/158)) ([599c426](https://github.com/runkids/skillshare-app/commit/599c4262362c487b90381f2c17d2faa216846f19))
+
 ## [0.10.2](https://github.com/runkids/skillshare-app/compare/v0.10.1...v0.10.2) (2026-11-30)
 
 
