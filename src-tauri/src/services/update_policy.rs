@@ -1,5 +1,6 @@
 //! The CLI owns the shared config; use its read-only JSON command, never parse YAML here.
 use super::cli_manager;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, Manager};
 
@@ -68,7 +69,16 @@ pub async fn enabled() -> bool {
     read().await.map(|p| p.enabled).unwrap_or(false)
 }
 
-/// Publish the effective policy before clearing disabled version caches.
+/// Whether automatic checks were on at the last refresh.
+static WAS_ENABLED: AtomicBool = AtomicBool::new(true);
+
+/// Record the preference and return whether it just went from on to off.
+fn turned_off(was_enabled: &AtomicBool, enabled: bool) -> bool {
+    was_enabled.swap(enabled, Ordering::SeqCst) && !enabled
+}
+
+/// Publish the effective policy before clearing disabled version caches. They are cleared
+/// only when the preference turns off, so a manual check made after that keeps its result.
 /// Read failures are returned as a disabled policy with an error for the settings UI.
 pub async fn refresh(app: &AppHandle) -> Result<UpdatePolicy, String> {
     let policy = read().await.unwrap_or_else(|e| UpdatePolicy {
@@ -80,7 +90,7 @@ pub async fn refresh(app: &AppHandle) -> Result<UpdatePolicy, String> {
     });
     // Consumers must see the opt-out before the cache-clearing update event.
     let _ = app.emit(POLICY_EVENT, &policy);
-    if !policy.enabled {
+    if turned_off(&WAS_ENABLED, policy.enabled) {
         let state = app.state::<super::update_watch::UpdateState>();
         let mut found = state.0.lock().await;
         if found.clear_versions() {
@@ -126,6 +136,15 @@ mod tests {
         assert!(!policy.enabled);
         assert!(policy.configured && policy.env_override && policy.supported);
         Ok(())
+    }
+
+    #[test]
+    fn only_turning_checks_off_clears_the_version_caches() {
+        let was_enabled = AtomicBool::new(true);
+        assert_eq!(
+            [true, false, false, true, false].map(|on| turned_off(&was_enabled, on)),
+            [false, true, false, false, true]
+        );
     }
 
     #[test]

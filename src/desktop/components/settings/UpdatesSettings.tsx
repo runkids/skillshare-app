@@ -13,6 +13,7 @@ import {
   clearAppUpdateResult,
   isInstallStep,
   isInstallStopped,
+  retryFailedCheck,
   useAppUpdate,
 } from '../../hooks/useAppUpdate';
 import { clearCliUpgrade, upgradeCli, useCliUpgrade } from '../../hooks/useCliUpgrade';
@@ -359,6 +360,7 @@ export default function UpdatesSettings() {
   useEffect(() => {
     if (checkedOnEntry.current || !policy?.enabled) return;
     checkedOnEntry.current = true;
+    retryFailedCheck();
     let cancelled = false;
     void checkVersionsNow(true).catch(() => {
       if (!cancelled) setCliCheckFailed(true);

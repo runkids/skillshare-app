@@ -117,6 +117,11 @@ function runCheck(manual = true): Promise<void> {
   return inflight;
 }
 
+/** Check again after a failed check; nothing else repeats it on its own. */
+export function retryFailedCheck() {
+  if (state.status === 'error') void runCheck(false);
+}
+
 /** Forget a failed install or a restart that did not happen, so the row offers the update again. */
 export function clearAppUpdateResult() {
   if (state.phase === 'error' || state.phase === 'restart-failed')
@@ -180,6 +185,7 @@ export function useAppUpdate() {
 
   return {
     available: policy?.enabled === true && s.status === 'available',
+    checkFailed: policy?.enabled === true && s.status === 'error',
     version: policy?.enabled || manualResult ? (s.update?.version ?? null) : null,
     update: s.update,
     status: s.status,

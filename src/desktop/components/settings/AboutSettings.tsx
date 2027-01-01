@@ -46,13 +46,13 @@ function Tile({ children }: { children: ReactNode }) {
 export default function AboutSettings() {
   const { appInfo } = useTauri();
   const updates = useUpdates();
-  const { available: appUpdate, status: appCheck } = useAppUpdate();
+  const { available: appUpdate, checkFailed: appCheckFailed } = useAppUpdate();
   const navigate = useNavigate();
   const [appVersion, setAppVersion] = useState('0.1.0');
   const [logsError, setLogsError] = useState<string | null>(null);
   const [diagnosticsMessage, setDiagnosticsMessage] = useState<string | null>(null);
   const hasUpdate = appUpdate || Boolean(updates.app || updates.cli);
-  const checkFailed = appCheck === 'error' || Boolean(updates.cliError);
+  const checkFailed = appCheckFailed || Boolean(updates.cliError);
 
   useEffect(() => {
     getVersion()

@@ -256,6 +256,15 @@ describe('UpdatesSettings checks', () => {
     );
   });
 
+  it('retries a failed app check when the page opens again', async () => {
+    vi.mocked(check).mockRejectedValueOnce(new Error('offline'));
+    const { unmount } = renderUpdates();
+    await screen.findByText('Couldn’t check');
+    unmount();
+    renderUpdates();
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+  });
+
   it('leaves skills, agents and plugins out of the versions check', async () => {
     renderUpdates();
     const button = screen.getByRole('button', { name: 'Check versions' });
