@@ -426,9 +426,15 @@ pub async fn upgrade(cli_path: &str, mut on_line: impl FnMut(&str)) -> Result<()
     }
 }
 
-/// Whether `upgrade` stopped because it could not look up the latest version.
+/// Whether `upgrade` stopped because it could not look up the latest CLI version.
+/// The Skill row can say the same about the skill. Before v0.25 the CLI only said
+/// "Skipped (rate limited)".
 fn upgrade_lookup_failed(output: &str) -> bool {
-    output.contains("(rate limited)")
+    output.lines().any(|line| {
+        line.contains("(rate limited)")
+            || (line.trim_start().starts_with("CLI ")
+                && line.contains("couldn't check for a newer version"))
+    })
 }
 
 /// What `upgrade` says when it leaves the upgrade to the package manager that
@@ -1182,6 +1188,24 @@ BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD  skillshare_0.3
         assert!(url.starts_with(
             "https://github.com/runkids/skillshare/releases/download/v0.39.0/skillshare_0.39.0_"
         ));
+    }
+
+    #[test]
+    fn failed_lookup_is_read_from_the_cli_row_only() {
+        for (output, failed) in [
+            ("├─ Skipped (rate limited)", true),
+            (
+                "  CLI       v0.38.10 · couldn't check for a newer version (rate limited)",
+                true,
+            ),
+            ("  CLI       v0.40.0 · couldn't check for a newer version", true),
+            (
+                "✓ CLI       v0.39.0, already up to date\n  Skill     v0.39.0 · couldn't check for a newer version (network unavailable)",
+                false,
+            ),
+        ] {
+            assert_eq!(upgrade_lookup_failed(output), failed, "{output}");
+        }
     }
 
     #[test]

@@ -179,6 +179,15 @@ describe('UpdatesSettings app', () => {
     );
   });
 
+  it('updates the app although a package manager has to update the CLI', async () => {
+    const update = appUpdate('', () => new Promise(() => {}));
+    mocks.updates.cli = 'v0.24.0';
+    mocks.upgradeCli.mockRejectedValue('v0.23.0 → v0.24.0 available · installed with Nix');
+    renderUpdates();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update both' }));
+    await waitFor(() => expect(update.downloadAndInstall).toHaveBeenCalled());
+  });
+
   it('never brings the row buttons back between the CLI and the app in Update both', async () => {
     const update = appUpdate('', () => new Promise(() => {}));
     mocks.updates.cli = 'v0.24.0';

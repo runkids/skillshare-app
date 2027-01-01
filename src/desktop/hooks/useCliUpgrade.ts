@@ -74,6 +74,8 @@ export async function upgradeCli({ oldVersion, refresh, reloadView, then }: Upgr
       return true;
     }
     setState({ status: 'error', error: msg });
+    // A package manager owns this CLI, so only the user can update it. The app still can.
+    if (msg.includes(' available · installed ')) then?.();
     return false;
   }
 }

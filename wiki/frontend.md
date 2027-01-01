@@ -49,7 +49,7 @@ App self-update uses `check()` from `@tauri-apps/plugin-updater` in `useAppUpdat
 - The button renders nothing when no row has an action. It shows "N things to review" (warn dot, neutral pill), or, with any HIGH/CRITICAL finding, "N security issues" plus "+M" for the other actionable rows on `--bad-bg`. Red means security or a stopped server only.
 - The panel closes on Escape, an outside click, window blur and after any action. Only the first actionable row's button is primary.
 - Actions open a Web UI page and never change anything themselves: Review goes to the one skill/agent with findings, else `/audit` (LOW/MEDIUM-only findings get a neutral row); Update goes to `/update`, Sync to `/sync`, Push and Pull to `/git`. Restart clears the stop and calls `reloadView`.
-- Check now calls `checkStatusNow` (update check, source health with a fetch, audit). "Checked" is the time of the last Check now or the last new value from any store.
+- Check now calls `checkStatusNow` (update check, source health with a fetch, audit) and `checkAppNow` (the app's updater check). "Checked" is the time of the last Check now or the last new value from any store.
 
 ## Talking to Rust
 
