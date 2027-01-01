@@ -18,12 +18,16 @@ const WAKE_INTERVAL: Duration = Duration::from_secs(60);
 /// `skillshare check` fetches every source repo; give up rather than hang on a slow remote.
 const RESOURCE_CHECK_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Newer versions found by the last check; `None` means up to date (or unknown).
+/// Newer versions found by the last check; `None` means none is known.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AvailableUpdates {
     pub cli: Option<String>,
     pub app: Option<String>,
+    /// Why the last CLI version check failed; `cli` then keeps what was found before it.
+    pub cli_error: Option<String>,
+    /// Whether a version check has run; without one, no newer version means unknown.
+    pub versions_checked: bool,
     /// Per-kind resources in the active project with upstream changes, sorted.
     pub skills: Vec<String>,
     pub repositories: Vec<String>,
@@ -34,6 +38,41 @@ pub struct AvailableUpdates {
 impl AvailableUpdates {
     pub fn resource_count(&self) -> usize {
         self.skills.len() + self.repositories.len() + self.agents.len() + self.plugins.len()
+    }
+
+    /// Store a version check. A failed half keeps the version found before, unless the CLI
+    /// has reached it since.
+    fn apply_versions(
+        &mut self,
+        current_cli: Option<&str>,
+        cli: Result<Option<String>, String>,
+        app: Result<Option<String>, String>,
+    ) {
+        self.versions_checked = true;
+        match cli {
+            Ok(found) => {
+                self.cli = found;
+                self.cli_error = None;
+            }
+            Err(e) => {
+                log::warn!("CLI update check failed: {e}");
+                self.cli
+                    .take_if(|found| !current_cli.is_some_and(|current| is_newer(found, current)));
+                self.cli_error = Some(e);
+            }
+        }
+        match app {
+            Ok(found) => self.app = found,
+            Err(e) => log::warn!("App update check failed: {e}"),
+        }
+    }
+
+    /// Forget every version result; returns whether there was one.
+    pub fn clear_versions(&mut self) -> bool {
+        self.cli = None;
+        self.app = None;
+        self.cli_error = None;
+        std::mem::take(&mut self.versions_checked)
     }
 
     fn resource_summary(&self) -> String {
@@ -77,29 +116,18 @@ fn is_due(last_check: Option<&str>, now: DateTime<Utc>) -> bool {
         .is_none_or(|last| now.signed_duration_since(last).num_hours() >= CHECK_EVERY_HOURS)
 }
 
-async fn latest_cli(current: Option<&str>) -> Option<String> {
-    let current = current?;
-    match cli_manager::check_latest_release().await {
-        Ok((tag, _)) => is_newer(&tag, current).then_some(tag),
-        Err(e) => {
-            log::warn!("CLI update check failed: {e}");
-            None
-        }
-    }
+async fn latest_cli(current: Option<&str>) -> Result<Option<String>, String> {
+    let Some(current) = current else {
+        return Ok(None);
+    };
+    let (tag, _) = cli_manager::check_latest_release().await?;
+    Ok(is_newer(&tag, current).then_some(tag))
 }
 
-async fn latest_app(app: &AppHandle) -> Option<String> {
-    let updater = app
-        .updater()
-        .map_err(|e| log::warn!("Updater unavailable: {e}"))
-        .ok()?;
-    match updater.check().await {
-        Ok(update) => update.map(|u| u.version),
-        Err(e) => {
-            log::warn!("App update check failed: {e}");
-            None
-        }
-    }
+async fn latest_app(app: &AppHandle) -> Result<Option<String>, String> {
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+    Ok(update.map(|u| u.version))
 }
 
 /// One entry of `skillshare check --json`'s `skills` or `tracked_repos` list.
@@ -284,6 +312,15 @@ fn unannounced(
     lines
 }
 
+/// What a notification may mention: no versions while automatic checks are off.
+fn announceable(found: &AvailableUpdates, versions_allowed: bool) -> AvailableUpdates {
+    let mut found = found.clone();
+    if !versions_allowed {
+        found.clear_versions();
+    }
+    found
+}
+
 fn forget_cleared_resources(
     meta: &mut crate::models::app_state::CliMeta,
     found: &AvailableUpdates,
@@ -329,6 +366,8 @@ fn with_versions_of(resources: AvailableUpdates, current: &AvailableUpdates) -> 
     AvailableUpdates {
         cli: current.cli.clone(),
         app: current.app.clone(),
+        cli_error: current.cli_error.clone(),
+        versions_checked: current.versions_checked,
         ..resources
     }
 }
@@ -348,9 +387,11 @@ pub async fn check_versions(app: &AppHandle, automatic: bool) -> AvailableUpdate
     let allowed = !automatic || super::update_policy::enabled().await;
     let updates = app.state::<UpdateState>();
     let mut state = updates.0.lock().await;
-    let (cli, latest) = if allowed { (cli, latest) } else { (None, None) };
-    state.cli = cli;
-    state.app = latest;
+    if allowed {
+        state.apply_versions(meta.version.as_deref(), cli, latest);
+    } else {
+        state.clear_versions();
+    }
     let found = state.clone();
     publish(app, &found);
     found
@@ -376,14 +417,16 @@ pub async fn check(app: &AppHandle, notify: bool) -> AvailableUpdates {
     resource_updates(&mut found).await;
     if super::update_policy::enabled().await {
         let (cli, latest) = tokio::join!(latest_cli(meta.version.as_deref()), latest_app(app));
-        found.cli = cli;
-        found.app = latest;
+        // The resource checks are slow: start from a version check that finished meanwhile.
+        found = with_versions_of(found, &*state.0.lock().await);
+        found.apply_versions(meta.version.as_deref(), cli, latest);
     }
-    // A preference changed while a check was in flight must not restore a notification.
-    if !super::update_policy::enabled().await {
-        found.cli = None;
-        found.app = None;
+    // With checks off, or turned off meanwhile, keep only what a manual check stored.
+    let versions_allowed = super::update_policy::enabled().await;
+    if !versions_allowed {
+        found = with_versions_of(found, &*state.0.lock().await);
     }
+    let announced = announceable(&found, versions_allowed);
 
     // In the foreground the title bar badge is enough.
     let background = notify && !main_window_focused(app);
@@ -392,7 +435,7 @@ pub async fn check(app: &AppHandle, notify: bool) -> AvailableUpdates {
         forget_cleared_resources(meta, &found);
         meta.last_update_check = Some(Utc::now().to_rfc3339());
         if background && meta.notify_update.unwrap_or(true) {
-            unannounced(&found, meta)
+            unannounced(&announced, meta)
         } else {
             Vec::new()
         }
@@ -465,6 +508,53 @@ mod tests {
         assert_eq!(notified, vec!["b".to_string()]);
     }
 
+    fn failed() -> Result<Option<String>, String> {
+        Err("HTTP request failed".into())
+    }
+
+    #[test]
+    fn failed_cli_check_is_reported_until_one_succeeds() {
+        let mut found = AvailableUpdates::default();
+        found.apply_versions(Some("v0.38.10"), failed(), Ok(None));
+        assert!(found.cli_error.is_some());
+        found.apply_versions(Some("v0.38.10"), Ok(None), Ok(None));
+        assert_eq!(found.cli_error, None);
+    }
+
+    #[test]
+    fn versions_count_as_checked_from_a_check_until_cleared() {
+        let mut found = AvailableUpdates::default();
+        assert!(!found.clear_versions());
+        found.apply_versions(Some("v0.39.0"), Ok(None), Ok(None));
+        assert!(with_versions_of(skills(&["pdf"]), &found).versions_checked);
+        assert!(found.clear_versions());
+        assert!(!found.versions_checked);
+    }
+
+    #[test]
+    fn failed_check_keeps_versions_found_before() {
+        let mut found = AvailableUpdates {
+            cli: Some("v0.39.0".into()),
+            app: Some("0.11.0".into()),
+            ..Default::default()
+        };
+        found.apply_versions(Some("v0.38.10"), failed(), failed());
+        assert_eq!(
+            (found.cli.as_deref(), found.app.as_deref()),
+            (Some("v0.39.0"), Some("0.11.0"))
+        );
+    }
+
+    #[test]
+    fn failed_check_drops_a_cli_version_installed_since() {
+        let mut found = AvailableUpdates {
+            cli: Some("v0.39.0".into()),
+            ..Default::default()
+        };
+        found.apply_versions(Some("v0.39.0"), failed(), Ok(None));
+        assert_eq!(found.cli, None);
+    }
+
     #[test]
     fn higher_version_is_newer() {
         assert!(is_newer("v0.23.0", "v0.22.10"));
@@ -506,6 +596,19 @@ mod tests {
         let first = unannounced(&found, &mut meta).len();
         let second = unannounced(&found, &mut meta).len();
         assert_eq!((first, second), (1, 0));
+    }
+
+    #[test]
+    fn versions_are_announced_only_while_automatic_checks_are_on() {
+        let found = AvailableUpdates {
+            cli: Some("v0.39.0".into()),
+            ..skills(&["pdf"])
+        };
+        let lines = |allowed| {
+            let mut meta = crate::models::app_state::CliMeta::default();
+            unannounced(&announceable(&found, allowed), &mut meta).len()
+        };
+        assert_eq!((lines(true), lines(false)), (2, 1));
     }
 
     fn skills(names: &[&str]) -> AvailableUpdates {

@@ -1,5 +1,5 @@
 use crate::models::app_state::CliMeta;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Persist CLI metadata after a GitHub release download/upgrade.
 pub fn save_release_meta(version: String, path: &str) -> Result<(), String> {
@@ -397,6 +397,71 @@ pub fn upgrade_step(line: &str) -> Option<&str> {
     Some(step.trim()).filter(|step| !step.is_empty())
 }
 
+/// Upgrade the CLI with its own `upgrade` command.
+///
+/// CLI versions up to v0.39.0 ask GitHub's API for the latest version. When that
+/// fails they fall back to the version they cached, and without a newer one they
+/// exit 0 unchanged. Cache the version found here for them and try once more.
+pub async fn upgrade(cli_path: &str, mut on_line: impl FnMut(&str)) -> Result<(), String> {
+    let args = ["upgrade".to_string(), "--force".to_string()];
+    let mut output = exec_streaming(cli_path, &args, &mut on_line).await?;
+    if upgrade_lookup_failed(&output) {
+        let current = get_version(cli_path).await?;
+        let (latest, _) = check_latest_release().await?;
+        if !super::update_watch::is_newer(&latest, &current) {
+            return Ok(());
+        }
+        cache_latest_version(&crate::utils::paths::cli_cache_dir()?, &latest)?;
+        let args = [&args[..], &["--cli".to_string()]].concat();
+        output = exec_streaming(cli_path, &args, &mut on_line).await?;
+        if upgrade_lookup_failed(&output) {
+            return Err(format!(
+                "The CLI could not look up {latest} and stayed on {current}."
+            ));
+        }
+    }
+    match package_manager_upgrade(&output) {
+        Some(instruction) => Err(instruction.to_string()),
+        None => Ok(()),
+    }
+}
+
+/// Whether `upgrade` stopped because it could not look up the latest CLI version.
+/// The Skill row can say the same about the skill. Before v0.24 the CLI only said
+/// "Skipped (rate limited)".
+fn upgrade_lookup_failed(output: &str) -> bool {
+    output.lines().any(|line| {
+        line.contains("(rate limited)")
+            || (line.trim_start().starts_with("CLI ")
+                && line.contains("couldn't check for a newer version"))
+    })
+}
+
+/// What `upgrade` says when it leaves the upgrade to the package manager that
+/// installed the CLI, e.g. "v0.38.10 → v0.39.0 available · installed with Nix, ...".
+fn package_manager_upgrade(output: &str) -> Option<&str> {
+    let line = output
+        .lines()
+        .find(|l| l.contains(" available · installed "))?;
+    Some(line.split_once("CLI").map_or(line, |(_, text)| text).trim())
+}
+
+/// Write the version cache `skillshare upgrade` reads when its own lookup fails.
+fn cache_latest_version(cache_dir: &Path, tag: &str) -> Result<(), String> {
+    let cache = serde_json::json!({
+        "last_checked": chrono::Utc::now().to_rfc3339(),
+        "latest_version": tag.trim_start_matches('v'),
+    });
+    std::fs::create_dir_all(cache_dir)
+        .and_then(|()| {
+            crate::utils::fs::write_atomic(
+                &cache_dir.join("version-check.json"),
+                cache.to_string().as_bytes(),
+            )
+        })
+        .map_err(|e| format!("Failed to cache the latest CLI version: {e}"))
+}
+
 // ── Platform-aware install ─────────────────────────────────────────
 
 /// Event emitted for every line the installer prints.
@@ -772,72 +837,52 @@ pub fn cancel_install() -> Result<bool, String> {
 
 // ── Release checking & download ────────────────────────────────────
 
-/// Returns (version_tag, download_url) for the latest GitHub release.
+const LATEST_RELEASE_URL: &str = "https://github.com/runkids/skillshare/releases/latest";
+
+/// Returns (version_tag, download_url) for the latest GitHub release. GitHub
+/// redirects this page to the release's tag. The API would answer too, but it
+/// allows a network only 60 anonymous requests an hour.
 pub async fn check_latest_release() -> Result<(String, String), String> {
-    let client = reqwest::Client::new();
+    let client = reqwest::Client::builder()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .map_err(|e| format!("Failed to create HTTP client: {e}"))?;
     let resp = client
-        .get("https://api.github.com/repos/runkids/skillshare/releases/latest")
+        .get(LATEST_RELEASE_URL)
         .header("User-Agent", "skillshare-app")
         .send()
         .await
         .map_err(|e| format!("HTTP request failed: {e}"))?;
+    let tag = resp
+        .headers()
+        .get(reqwest::header::LOCATION)
+        .and_then(|location| release_tag(location.to_str().ok()?))
+        .ok_or_else(|| format!("GitHub returned status {} without a release", resp.status()))?;
+    Ok((tag.to_string(), release_asset_url(tag)))
+}
 
-    if resp.status() == reqwest::StatusCode::FORBIDDEN {
-        return Err("GitHub API rate limit exceeded. Try again later.".to_string());
-    }
+/// The tag in a release page URL, e.g. "v0.39.0" from ".../releases/tag/v0.39.0".
+fn release_tag(location: &str) -> Option<&str> {
+    let (_, tag) = location.split_once("/releases/tag/")?;
+    (tag.starts_with('v') && !tag.contains(['/', '?', '#'])).then_some(tag)
+}
 
-    if !resp.status().is_success() {
-        return Err(format!("GitHub API returned status {}", resp.status()));
-    }
-
-    let body: serde_json::Value = resp
-        .json()
-        .await
-        .map_err(|e| format!("Failed to parse release JSON: {e}"))?;
-
-    let tag = body["tag_name"]
-        .as_str()
-        .ok_or("Missing tag_name in release")?
-        .to_string();
-
+/// The CLI archive a release publishes for this platform.
+fn release_asset_url(tag: &str) -> String {
     let arch = if cfg!(target_arch = "aarch64") {
         "arm64"
     } else {
         "amd64"
     };
-
-    let os = if cfg!(target_os = "windows") {
-        "windows"
+    let (os, ext) = if cfg!(target_os = "windows") {
+        ("windows", "zip")
     } else if cfg!(target_os = "linux") {
-        "linux"
+        ("linux", "tar.gz")
     } else {
-        "darwin"
+        ("darwin", "tar.gz")
     };
-
-    let asset_prefix = format!("skillshare_{}_{os}_{arch}", tag.trim_start_matches('v'));
-    let ext = if cfg!(target_os = "windows") {
-        ".zip"
-    } else {
-        ".tar.gz"
-    };
-
-    let assets = body["assets"]
-        .as_array()
-        .ok_or("Missing assets in release")?;
-
-    let download_url = assets
-        .iter()
-        .find_map(|a| {
-            let name = a["name"].as_str().unwrap_or_default();
-            if name.starts_with(&asset_prefix) && name.ends_with(ext) {
-                a["browser_download_url"].as_str().map(|s| s.to_string())
-            } else {
-                None
-            }
-        })
-        .ok_or_else(|| format!("No matching asset for {asset_prefix}{ext}"))?;
-
-    Ok((tag, download_url))
+    let version = tag.trim_start_matches('v');
+    format!("https://github.com/runkids/skillshare/releases/download/{tag}/skillshare_{version}_{os}_{arch}.{ext}")
 }
 
 /// Fail unless `bytes` hash to the SHA-256 that `checksums` (one
@@ -1127,6 +1172,67 @@ BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD  skillshare_0.3
             (detected.version, detected.path, Some("now".into()))
         );
         Ok(())
+    }
+
+    #[test]
+    fn release_tag_comes_from_the_redirect() {
+        let base = "https://github.com/runkids/skillshare/releases";
+        assert_eq!(release_tag(&format!("{base}/tag/v0.39.0")), Some("v0.39.0"));
+        assert_eq!(release_tag(base), None);
+        assert_eq!(release_tag("https://github.com/login?return_to=x"), None);
+    }
+
+    #[test]
+    fn release_asset_is_named_like_the_published_archive() {
+        let url = release_asset_url("v0.39.0");
+        assert!(url.starts_with(
+            "https://github.com/runkids/skillshare/releases/download/v0.39.0/skillshare_0.39.0_"
+        ));
+    }
+
+    #[test]
+    fn failed_lookup_is_read_from_the_cli_row_only() {
+        for (output, failed) in [
+            ("├─ Skipped (rate limited)", true),
+            (
+                "  CLI       v0.38.10 · couldn't check for a newer version (rate limited)",
+                true,
+            ),
+            ("  CLI       v0.40.0 · couldn't check for a newer version", true),
+            (
+                "✓ CLI       v0.39.0, already up to date\n  Skill     v0.39.0 · couldn't check for a newer version (network unavailable)",
+                false,
+            ),
+        ] {
+            assert_eq!(upgrade_lookup_failed(output), failed, "{output}");
+        }
+    }
+
+    #[test]
+    fn package_manager_upgrade_keeps_what_the_cli_says() {
+        let refused = "! CLI       v0.38.10 → v0.39.0 available · installed with Nix, update it";
+        assert_eq!(
+            package_manager_upgrade(refused),
+            Some("v0.38.10 → v0.39.0 available · installed with Nix, update it")
+        );
+        assert_eq!(
+            package_manager_upgrade("✓ CLI       v0.38.10 → v0.39.0"),
+            None
+        );
+    }
+
+    #[test]
+    fn cached_version_is_readable_by_the_cli() {
+        let dir = std::env::temp_dir().join(format!("ss-cache-{}", uuid::Uuid::new_v4()));
+        let written = cache_latest_version(&dir, "v0.39.0");
+        let cache = std::fs::read(dir.join("version-check.json")).unwrap_or_default();
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(written, Ok(()));
+        let cache: serde_json::Value = serde_json::from_slice(&cache).unwrap_or_default();
+        assert_eq!(cache["latest_version"], "0.39.0");
+        assert!(cache["last_checked"]
+            .as_str()
+            .is_some_and(|t| chrono::DateTime::parse_from_rfc3339(t).is_ok()));
     }
 
     #[test]

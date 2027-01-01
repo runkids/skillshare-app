@@ -105,9 +105,9 @@ function runCheck(manual = true): Promise<void> {
         }, 3000);
       }
     } catch (err) {
+      // Keep an update found before: it can still be installed.
       setState({
         status: 'error',
-        update: null,
         error: err instanceof Error ? err.message : String(err),
       });
     } finally {
@@ -115,6 +115,14 @@ function runCheck(manual = true): Promise<void> {
     }
   })();
   return inflight;
+}
+
+/** Check because the user asked, outside the Updates page. */
+export const checkAppNow = () => runCheck(true);
+
+/** Check again after a failed check; nothing else repeats it on its own. */
+export function retryFailedCheck() {
+  if (state.status === 'error') void runCheck(false);
 }
 
 /** Forget a failed install or a restart that did not happen, so the row offers the update again. */

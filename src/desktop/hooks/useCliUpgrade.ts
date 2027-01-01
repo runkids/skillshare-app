@@ -52,6 +52,11 @@ interface UpgradeHooks {
   then?: () => unknown;
 }
 
+/** Whether the CLI left its upgrade to the package manager that installed it. Only the user can
+ * run that, so a retry cannot help, and the app's own update need not wait for it. */
+export const isPackageManagerUpgrade = (error: string | null) =>
+  Boolean(error?.includes(' available · installed '));
+
 /** Upgrade the CLI through the app: it stops the server, upgrades, and restarts it. Resolves to success. */
 export async function upgradeCli({ oldVersion, refresh, reloadView, then }: UpgradeHooks) {
   if (state.status === 'upgrading') return false;
@@ -74,6 +79,7 @@ export async function upgradeCli({ oldVersion, refresh, reloadView, then }: Upgr
       return true;
     }
     setState({ status: 'error', error: msg });
+    if (isPackageManagerUpgrade(msg)) then?.();
     return false;
   }
 }

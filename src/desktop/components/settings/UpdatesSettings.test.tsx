@@ -20,6 +20,8 @@ const mocks = vi.hoisted(() => ({
   updates: {
     cli: null as string | null,
     app: null as string | null,
+    cliError: null as string | null,
+    versionsChecked: true,
     skills: [] as string[],
     agents: [] as string[],
     plugins: [] as string[],
@@ -95,6 +97,8 @@ beforeEach(() => {
   resetCliUpgradeForTests();
   vi.mocked(check).mockResolvedValue(null);
   mocks.updates.cli = null;
+  mocks.updates.cliError = null;
+  mocks.updates.versionsChecked = true;
   localStorage.clear();
 });
 afterEach(() => vi.useRealTimers());
@@ -173,6 +177,28 @@ describe('UpdatesSettings app', () => {
     expect(mocks.upgradeCli.mock.invocationCallOrder[0]).toBeLessThan(
       update.downloadAndInstall.mock.invocationCallOrder[0]
     );
+  });
+
+  it('updates the app although a package manager has to update the CLI', async () => {
+    const update = appUpdate('', () => new Promise(() => {}));
+    mocks.updates.cli = 'v0.24.0';
+    mocks.upgradeCli.mockRejectedValue('v0.23.0 → v0.24.0 available · installed with Nix');
+    renderUpdates();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update both' }));
+    await waitFor(() => expect(update.downloadAndInstall).toHaveBeenCalled());
+    expect(screen.getByText('Updating 2 of 4')).toBeInTheDocument();
+    expect(screen.getByText(/installed with Nix/)).toBeInTheDocument();
+  });
+
+  it('offers the app update but no retry for a CLI that only a package manager can update', async () => {
+    appUpdate();
+    mocks.updates.cli = 'v0.24.0';
+    mocks.upgradeCli.mockRejectedValue('v0.23.0 → v0.24.0 available · installed with Nix');
+    renderUpdates();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update CLI' }));
+    expect(await screen.findByText(/installed with Nix/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update and restart' })).toBeInTheDocument();
   });
 
   it('never brings the row buttons back between the CLI and the app in Update both', async () => {
@@ -254,6 +280,15 @@ describe('UpdatesSettings checks', () => {
     );
   });
 
+  it('retries a failed app check when the page opens again', async () => {
+    vi.mocked(check).mockRejectedValueOnce(new Error('offline'));
+    const { unmount } = renderUpdates();
+    await screen.findByText('Couldn’t check');
+    unmount();
+    renderUpdates();
+    await waitFor(() => expect(check).toHaveBeenCalledTimes(2));
+  });
+
   it('leaves skills, agents and plugins out of the versions check', async () => {
     renderUpdates();
     const button = screen.getByRole('button', { name: 'Check versions' });
@@ -289,6 +324,46 @@ describe('UpdatesSettings checks', () => {
     vi.mocked(check).mockRejectedValue(new Error('network down'));
     renderUpdates();
     expect(await screen.findByText('Couldn’t check')).toBeInTheDocument();
+  });
+
+  it('says neither version was checked before any check', async () => {
+    mocks.updates.versionsChecked = false;
+    renderUpdates();
+    expect(await screen.findAllByText('Not checked')).toHaveLength(2);
+  });
+
+  it('says the CLI check failed instead of up to date', async () => {
+    mocks.updates.cliError = 'HTTP request failed';
+    renderUpdates();
+    expect(await screen.findByText(/Couldn’t reach github.com/)).toBeInTheDocument();
+    expect(screen.getByText('Couldn’t check')).toBeInTheDocument();
+  });
+
+  it('still offers a CLI version found before the check failed', async () => {
+    mocks.updates.cli = 'v0.24.0';
+    mocks.updates.cliError = 'HTTP request failed';
+    renderUpdates();
+    expect(await screen.findByRole('button', { name: 'Update CLI' })).toBeInTheDocument();
+  });
+
+  it('does not doubt a CLI that was just updated when the check after it fails', async () => {
+    mocks.updates.cli = 'v0.24.0';
+    mocks.updates.cliError = 'HTTP request failed';
+    mocks.upgradeCli.mockResolvedValue('v0.24.0');
+    renderUpdates();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update CLI' }));
+    await screen.findByText('CLI updated');
+    expect(screen.queryByText(/Couldn’t reach github.com/)).not.toBeInTheDocument();
+  });
+
+  it('still offers an app version found before a check fails', async () => {
+    appUpdate();
+    renderUpdates();
+    await screen.findByRole('button', { name: 'Update and restart' });
+    vi.mocked(check).mockRejectedValue(new Error('network down'));
+    fireEvent.click(screen.getByRole('button', { name: 'Check versions' }));
+    expect(await screen.findByText(/Couldn’t reach github.com/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update and restart' })).toBeInTheDocument();
   });
 
   it('keeps the versions check usable while the app waits for a manual restart', async () => {

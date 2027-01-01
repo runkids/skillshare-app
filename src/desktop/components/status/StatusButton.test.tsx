@@ -9,6 +9,8 @@ const state = vi.hoisted(() => ({
   updates: {
     cli: null,
     app: null,
+    cliError: null,
+    versionsChecked: true,
     skills: [],
     repositories: [],
     agents: [],
@@ -20,9 +22,13 @@ const state = vi.hoisted(() => ({
 const bridge = vi.hoisted(() => ({
   checkStatusNow: vi.fn(() => Promise.resolve()),
 }));
-const { reloadView } = vi.hoisted(() => ({ reloadView: vi.fn() }));
+const { reloadView, checkAppNow } = vi.hoisted(() => ({
+  reloadView: vi.fn(),
+  checkAppNow: vi.fn(() => Promise.resolve()),
+}));
 
 vi.mock('../../api/tauri-bridge', () => ({ tauriBridge: bridge }));
+vi.mock('../../hooks/useAppUpdate', () => ({ checkAppNow }));
 vi.mock('../../hooks/useAudit', () => ({ useAudit: () => state.findings }));
 vi.mock('../../hooks/useUpdates', () => ({ useUpdates: () => state.updates }));
 vi.mock('../../hooks/useSourceHealth', () => ({ useSourceHealth: () => state.health }));
@@ -206,5 +212,6 @@ describe('StatusButton', () => {
     openPanel();
     fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
     expect(bridge.checkStatusNow).toHaveBeenCalled();
+    expect(checkAppNow).toHaveBeenCalled();
   });
 });

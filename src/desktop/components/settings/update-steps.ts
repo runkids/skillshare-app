@@ -6,7 +6,7 @@ import {
   type InstallPhase,
   type InstallStep,
 } from '../../hooks/useAppUpdate';
-import type { CliUpgradeStatus } from '../../hooks/useCliUpgrade';
+import { isPackageManagerUpgrade, type CliUpgradeStatus } from '../../hooks/useCliUpgrade';
 
 export type StepState = 'done' | 'running' | 'pending' | 'failed';
 export interface StepView {
@@ -122,7 +122,9 @@ function listSteps({ cli, app, now }: UpdateRun, { cliLine, appLabel, downloadPe
           ? cliLine
           : cli.status === 'done'
             ? 'The server restarted on the new version.'
-            : undefined,
+            : state === 'failed' && app.phase !== 'idle'
+              ? (cli.error ?? undefined) // the heading is about the app by now
+              : undefined,
     });
   }
   if (appInPlan) {
@@ -183,13 +185,14 @@ function pickHero(
       sub: app.installError ?? '',
       action: 'retry-app',
     };
-  if (cli.status === 'error')
+  // The app update can run on after a CLI that only its package manager can update.
+  if (cli.status === 'error' && running < 0)
     return {
       tone: 'warn',
       title: 'CLI update failed',
       label: cliLabel,
       sub: cli.error ?? '',
-      action: 'retry-cli',
+      action: isPackageManagerUpgrade(cli.error) ? undefined : 'retry-cli',
     };
   if (running >= 0) {
     const onCli = steps[running].key === 'cli';

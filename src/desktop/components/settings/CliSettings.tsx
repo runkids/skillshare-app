@@ -4,12 +4,12 @@ import Button from '../../../components/Button';
 import { useTauri } from '../../context/TauriContext';
 import { tauriBridge } from '../../api/tauri-bridge';
 import TerminalAccess from '../TerminalAccess';
-import { useUpdates } from '../../hooks/useUpdates';
+import { useVersionResults } from '../../hooks/useUpdates';
 import { SettingsHeader, SettingsList, SettingsRow, StatusDot } from './SettingsLayout';
 
 export default function CliSettings() {
   const { appInfo } = useTauri();
-  const { cli: cliUpdate } = useUpdates();
+  const { cli: cliUpdate, cliError, versionsChecked } = useVersionResults();
   const navigate = useNavigate();
   const [cliPath, setCliPath] = useState<string | null>(null);
 
@@ -33,6 +33,10 @@ export default function CliSettings() {
             <Button size="sm" variant="secondary" onClick={() => navigate('/settings?tab=updates')}>
               {cliUpdate} available
             </Button>
+          ) : cliError ? (
+            <StatusDot tone="warn">Couldn’t check</StatusDot>
+          ) : !versionsChecked ? (
+            <StatusDot tone="muted">Not checked</StatusDot>
           ) : (
             <StatusDot tone="ok">Latest</StatusDot>
           )}

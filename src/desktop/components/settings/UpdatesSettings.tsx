@@ -13,9 +13,15 @@ import {
   clearAppUpdateResult,
   isInstallStep,
   isInstallStopped,
+  retryFailedCheck,
   useAppUpdate,
 } from '../../hooks/useAppUpdate';
-import { clearCliUpgrade, upgradeCli, useCliUpgrade } from '../../hooks/useCliUpgrade';
+import {
+  clearCliUpgrade,
+  isPackageManagerUpgrade,
+  upgradeCli,
+  useCliUpgrade,
+} from '../../hooks/useCliUpgrade';
 import { checkResourcesNow, checkVersionsNow, useVersionResults } from '../../hooks/useUpdates';
 import { setUpdatePolicy, useUpdatePolicy } from '../../hooks/useUpdatePolicy';
 import {
@@ -210,8 +216,8 @@ function VersionRow({
   available,
   releasesUrl,
   rowsStale,
-  checkFailed,
-  failureTitle,
+  failure,
+  checked,
   action,
 }: {
   icon: ReactNode;
@@ -223,16 +229,20 @@ function VersionRow({
   releasesUrl: string;
   /** A check is replacing what the row shows. */
   rowsStale: boolean;
-  checkFailed: boolean;
-  failureTitle?: string;
+  /** Why the last check failed, if it did. */
+  failure: string | null;
+  /** Whether a check has run, so no newer version means up to date. */
+  checked: boolean;
   /** The update button; without one the row shows its status. */
   action: ReactNode;
 }) {
-  const status = rowsStale ? null : checkFailed ? (
+  const status = rowsStale ? null : failure !== null ? (
     <StatusDot tone="warn">Couldn’t check</StatusDot>
-  ) : !available ? (
+  ) : available ? null : !checked ? (
+    <StatusDot tone="muted">Not checked</StatusDot>
+  ) : (
     <StatusDot tone="ok">Up to date</StatusDot>
-  ) : null;
+  );
   return (
     <div className="flex flex-wrap items-center gap-3.5 p-4">
       <Tile>{icon}</Tile>
@@ -256,8 +266,8 @@ function VersionRow({
             </>
           )}
         </span>
-        {checkFailed && !rowsStale && (
-          <span className="text-[13px] text-[var(--ink-2)]" title={failureTitle}>
+        {failure !== null && !rowsStale && (
+          <span className="text-[13px] text-[var(--ink-2)]" title={failure || undefined}>
             {COULD_NOT_CHECK}
           </span>
         )}
@@ -327,12 +337,15 @@ export default function UpdatesSettings() {
   }, [ticking]);
 
   const appAvailable = app.version;
-  const cliAvailable = cli.status === 'done' || cli.status === 'up-to-date' ? null : updates.cli;
+  const cliCurrent = cli.status === 'done' || cli.status === 'up-to-date';
+  const cliAvailable = cliCurrent ? null : updates.cli;
+  const cliFailure = cliCurrent ? null : (updates.cliError ?? (cliCheckFailed ? '' : null));
   const appStopped = isInstallStopped(app.phase);
   const versionsChecking = !policy || checkRunning || app.status === 'checking';
   // While the app waits for a manual restart, a check only spins its button.
   const rowsStale = versionsChecking && !busy && app.phase !== 'restart-failed';
-  const canStartUpdate = !busy && !appStopped && cli.status !== 'error' && !rowsStale;
+  const cliStopped = cli.status === 'error' && !isPackageManagerUpgrade(cli.error);
+  const canStartUpdate = !busy && !appStopped && !cliStopped && !rowsStale;
   const bothAvailable = canStartUpdate && Boolean(appAvailable && cliAvailable);
 
   const runCli = (then?: () => unknown) =>
@@ -357,6 +370,7 @@ export default function UpdatesSettings() {
   useEffect(() => {
     if (checkedOnEntry.current || !policy?.enabled) return;
     checkedOnEntry.current = true;
+    retryFailedCheck();
     let cancelled = false;
     void checkVersionsNow(true).catch(() => {
       if (!cancelled) setCliCheckFailed(true);
@@ -513,8 +527,8 @@ export default function UpdatesSettings() {
             available={appAvailable}
             releasesUrl={APP_REPO}
             rowsStale={rowsStale}
-            checkFailed={app.status === 'error'}
-            failureTitle={app.error ?? undefined}
+            failure={app.status === 'error' ? (app.error ?? '') : null}
+            checked={updates.versionsChecked}
             action={
               canStartUpdate && appAvailable ? (
                 <Button
@@ -535,7 +549,8 @@ export default function UpdatesSettings() {
             available={cliAvailable}
             releasesUrl={CLI_REPO}
             rowsStale={rowsStale}
-            checkFailed={cliCheckFailed}
+            failure={cliFailure}
+            checked={cliCurrent || updates.versionsChecked}
             action={
               canStartUpdate && cliAvailable ? (
                 <Button
