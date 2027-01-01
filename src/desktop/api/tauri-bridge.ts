@@ -19,6 +19,8 @@ export interface AvailableUpdates {
   app: string | null;
   /** Why the last CLI version check failed; `cli` then keeps what was found before it. */
   cliError: string | null;
+  /** Whether a version check has run; without one, no newer version means unknown. */
+  versionsChecked: boolean;
   /** Per-kind resources in the active project with upstream changes. */
   skills: string[];
   repositories: string[];

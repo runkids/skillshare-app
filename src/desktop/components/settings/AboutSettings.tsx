@@ -7,7 +7,7 @@ import Button from '../../../components/Button';
 import { tauriBridge } from '../../api/tauri-bridge';
 import { useTauri } from '../../context/TauriContext';
 import { useAppUpdate } from '../../hooks/useAppUpdate';
-import { useUpdates } from '../../hooks/useUpdates';
+import { useVersionResults } from '../../hooks/useUpdates';
 import { SettingsList, SettingsSection, StatusDot } from './SettingsLayout';
 
 const APP_REPO = 'https://github.com/runkids/skillshare-app';
@@ -45,14 +45,14 @@ function Tile({ children }: { children: ReactNode }) {
 
 export default function AboutSettings() {
   const { appInfo } = useTauri();
-  const updates = useUpdates();
-  const { available: appUpdate, checkFailed: appCheckFailed } = useAppUpdate();
+  const updates = useVersionResults();
+  const app = useAppUpdate();
   const navigate = useNavigate();
   const [appVersion, setAppVersion] = useState('0.1.0');
   const [logsError, setLogsError] = useState<string | null>(null);
   const [diagnosticsMessage, setDiagnosticsMessage] = useState<string | null>(null);
-  const hasUpdate = appUpdate || Boolean(updates.app || updates.cli);
-  const checkFailed = appCheckFailed || Boolean(updates.cliError);
+  const hasUpdate = Boolean(app.version || updates.app || updates.cli);
+  const checkFailed = app.status === 'error' || updates.cliError !== null;
 
   useEffect(() => {
     getVersion()
@@ -92,6 +92,8 @@ export default function AboutSettings() {
           <StatusDot tone="accent">Update available</StatusDot>
         ) : checkFailed ? (
           <StatusDot tone="warn">Couldn’t check</StatusDot>
+        ) : !updates.versionsChecked ? (
+          <StatusDot tone="muted">Not checked</StatusDot>
         ) : (
           <StatusDot tone="ok">Up to date</StatusDot>
         )}

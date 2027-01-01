@@ -17,6 +17,7 @@ const empty = {
   cli: null,
   app: null,
   cliError: null,
+  versionsChecked: false,
   skills: [],
   repositories: [],
   agents: [],
@@ -87,12 +88,12 @@ it('retains manual results after disabled-policy background clearing without res
 it('keeps a failed manual check after disabled-policy background clearing', async () => {
   const { result } = renderHook(() => useVersionResults());
   await act(async () => {});
-  mocks.check.mockResolvedValue({ ...empty, cliError: 'rate limit' });
+  mocks.check.mockResolvedValue({ ...empty, cliError: 'rate limit', versionsChecked: true });
   await act(async () => {
     await checkVersionsNow();
   });
   act(() => mocks.handlers.get('updates-available')?.({ payload: empty }));
-  expect(result.current.cliError).toBe('rate limit');
+  expect([result.current.cliError, result.current.versionsChecked]).toEqual(['rate limit', true]);
 });
 
 it('retains manual results when opt-out is published before cache clearing', async () => {

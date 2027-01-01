@@ -18,8 +18,9 @@ const updates = vi.hoisted(() => ({
   cli: null,
   app: null,
   cliError: null as string | null,
+  versionsChecked: true,
 }));
-vi.mock('../../hooks/useUpdates', () => ({ useUpdates: () => updates }));
+vi.mock('../../hooks/useUpdates', () => ({ useVersionResults: () => updates }));
 vi.mock('../../api/tauri-bridge', () => ({
   tauriBridge: {
     openLogsFolder: vi.fn(),
@@ -42,6 +43,7 @@ beforeEach(() => {
   resetUpdatePolicyForTests();
   vi.mocked(check).mockResolvedValue(null);
   updates.cliError = null;
+  updates.versionsChecked = true;
 });
 
 describe('AboutSettings status', () => {
@@ -49,6 +51,12 @@ describe('AboutSettings status', () => {
     updates.cliError = 'rate limit';
     renderAbout();
     expect(screen.getByText('Couldn’t check')).toBeInTheDocument();
+  });
+
+  it('does not say up to date before any check', () => {
+    updates.versionsChecked = false;
+    renderAbout();
+    expect(screen.getByText('Not checked')).toBeInTheDocument();
   });
 
   it('does not say up to date after a failed app check', async () => {

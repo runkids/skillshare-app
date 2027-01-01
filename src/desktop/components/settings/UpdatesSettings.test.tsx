@@ -21,6 +21,7 @@ const mocks = vi.hoisted(() => ({
     cli: null as string | null,
     app: null as string | null,
     cliError: null as string | null,
+    versionsChecked: true,
     skills: [] as string[],
     agents: [] as string[],
     plugins: [] as string[],
@@ -97,6 +98,7 @@ beforeEach(() => {
   vi.mocked(check).mockResolvedValue(null);
   mocks.updates.cli = null;
   mocks.updates.cliError = null;
+  mocks.updates.versionsChecked = true;
   localStorage.clear();
 });
 afterEach(() => vi.useRealTimers());
@@ -300,6 +302,12 @@ describe('UpdatesSettings checks', () => {
     vi.mocked(check).mockRejectedValue(new Error('network down'));
     renderUpdates();
     expect(await screen.findByText('Couldn’t check')).toBeInTheDocument();
+  });
+
+  it('says neither version was checked before any check', async () => {
+    mocks.updates.versionsChecked = false;
+    renderUpdates();
+    expect(await screen.findAllByText('Not checked')).toHaveLength(2);
   });
 
   it('says GitHub limited the CLI check instead of up to date', async () => {

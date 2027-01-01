@@ -213,6 +213,7 @@ function VersionRow({
   releasesUrl,
   rowsStale,
   failure,
+  checked,
   action,
 }: {
   icon: ReactNode;
@@ -226,14 +227,18 @@ function VersionRow({
   rowsStale: boolean;
   /** Why the last check failed, if it did. */
   failure: string | null;
+  /** Whether a check has run, so no newer version means up to date. */
+  checked: boolean;
   /** The update button; without one the row shows its status. */
   action: ReactNode;
 }) {
   const status = rowsStale ? null : failure !== null ? (
     <StatusDot tone="warn">Couldn’t check</StatusDot>
-  ) : !available ? (
+  ) : available ? null : !checked ? (
+    <StatusDot tone="muted">Not checked</StatusDot>
+  ) : (
     <StatusDot tone="ok">Up to date</StatusDot>
-  ) : null;
+  );
   return (
     <div className="flex flex-wrap items-center gap-3.5 p-4">
       <Tile>{icon}</Tile>
@@ -518,6 +523,7 @@ export default function UpdatesSettings() {
             releasesUrl={APP_REPO}
             rowsStale={rowsStale}
             failure={app.status === 'error' ? (app.error ?? '') : null}
+            checked={updates.versionsChecked}
             action={
               canStartUpdate && appAvailable ? (
                 <Button
@@ -539,6 +545,7 @@ export default function UpdatesSettings() {
             releasesUrl={CLI_REPO}
             rowsStale={rowsStale}
             failure={cliFailure}
+            checked={cliCurrent || updates.versionsChecked}
             action={
               canStartUpdate && cliAvailable ? (
                 <Button

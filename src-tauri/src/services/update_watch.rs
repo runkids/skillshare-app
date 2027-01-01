@@ -26,6 +26,8 @@ pub struct AvailableUpdates {
     pub app: Option<String>,
     /// Why the last CLI version check failed; `cli` then keeps what was found before it.
     pub cli_error: Option<String>,
+    /// Whether a version check has run; without one, no newer version means unknown.
+    pub versions_checked: bool,
     /// Per-kind resources in the active project with upstream changes, sorted.
     pub skills: Vec<String>,
     pub repositories: Vec<String>,
@@ -46,6 +48,7 @@ impl AvailableUpdates {
         cli: Result<Option<String>, String>,
         app: Result<Option<String>, String>,
     ) {
+        self.versions_checked = true;
         match cli {
             Ok(found) => {
                 self.cli = found;
@@ -66,7 +69,10 @@ impl AvailableUpdates {
 
     /// Forget every version result; returns whether there was one.
     pub fn clear_versions(&mut self) -> bool {
-        self.cli.take().is_some() | self.app.take().is_some() | self.cli_error.take().is_some()
+        self.cli = None;
+        self.app = None;
+        self.cli_error = None;
+        std::mem::take(&mut self.versions_checked)
     }
 
     fn resource_summary(&self) -> String {
@@ -361,6 +367,7 @@ fn with_versions_of(resources: AvailableUpdates, current: &AvailableUpdates) -> 
         cli: current.cli.clone(),
         app: current.app.clone(),
         cli_error: current.cli_error.clone(),
+        versions_checked: current.versions_checked,
         ..resources
     }
 }
@@ -512,6 +519,16 @@ mod tests {
         assert!(found.cli_error.is_some());
         found.apply_versions(Some("v0.38.10"), Ok(None), Ok(None));
         assert_eq!(found.cli_error, None);
+    }
+
+    #[test]
+    fn versions_count_as_checked_from_a_check_until_cleared() {
+        let mut found = AvailableUpdates::default();
+        assert!(!found.clear_versions());
+        found.apply_versions(Some("v0.39.0"), Ok(None), Ok(None));
+        assert!(with_versions_of(skills(&["pdf"]), &found).versions_checked);
+        assert!(found.clear_versions());
+        assert!(!found.versions_checked);
     }
 
     #[test]

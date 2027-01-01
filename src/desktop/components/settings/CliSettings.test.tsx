@@ -13,8 +13,9 @@ const updates = vi.hoisted(() => ({
   cli: 'v0.24.0' as string | null,
   app: null,
   cliError: null as string | null,
+  versionsChecked: true,
 }));
-vi.mock('../../hooks/useUpdates', () => ({ useUpdates: () => updates }));
+vi.mock('../../hooks/useUpdates', () => ({ useVersionResults: () => updates }));
 
 function LocationProbe() {
   return <span data-testid="location">{useLocation().search}</span>;
@@ -30,6 +31,17 @@ describe('CliSettings', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: 'v0.24.0 available' }));
     expect(screen.getByTestId('location')).toHaveTextContent('?tab=updates');
+  });
+
+  it('does not say latest before any check', () => {
+    updates.cli = null;
+    updates.versionsChecked = false;
+    render(
+      <MemoryRouter>
+        <CliSettings />
+      </MemoryRouter>
+    );
+    expect(screen.getByText('Not checked')).toBeInTheDocument();
   });
 
   it('does not say latest after a failed check', () => {

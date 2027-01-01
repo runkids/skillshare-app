@@ -185,7 +185,6 @@ export function useAppUpdate() {
 
   return {
     available: policy?.enabled === true && s.status === 'available',
-    checkFailed: policy?.enabled === true && s.status === 'error',
     version: policy?.enabled || manualResult ? (s.update?.version ?? null) : null,
     update: s.update,
     status: s.status,
