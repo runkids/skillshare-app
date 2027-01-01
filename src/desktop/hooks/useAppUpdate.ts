@@ -117,6 +117,9 @@ function runCheck(manual = true): Promise<void> {
   return inflight;
 }
 
+/** Check because the user asked, outside the Updates page. */
+export const checkAppNow = () => runCheck(true);
+
 /** Check again after a failed check; nothing else repeats it on its own. */
 export function retryFailedCheck() {
   if (state.status === 'error') void runCheck(false);

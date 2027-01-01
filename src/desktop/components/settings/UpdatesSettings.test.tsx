@@ -310,10 +310,10 @@ describe('UpdatesSettings checks', () => {
     expect(await screen.findAllByText('Not checked')).toHaveLength(2);
   });
 
-  it('says GitHub limited the CLI check instead of up to date', async () => {
-    mocks.updates.cliError = 'GitHub API rate limit exceeded. Try again later.';
+  it('says the CLI check failed instead of up to date', async () => {
+    mocks.updates.cliError = 'HTTP request failed';
     renderUpdates();
-    expect(await screen.findByText(/GitHub limits how often/)).toBeInTheDocument();
+    expect(await screen.findByText(/Couldn’t reach github.com/)).toBeInTheDocument();
     expect(screen.getByText('Couldn’t check')).toBeInTheDocument();
   });
 
@@ -326,12 +326,12 @@ describe('UpdatesSettings checks', () => {
 
   it('does not doubt a CLI that was just updated when the check after it fails', async () => {
     mocks.updates.cli = 'v0.24.0';
-    mocks.updates.cliError = 'rate limit';
+    mocks.updates.cliError = 'HTTP request failed';
     mocks.upgradeCli.mockResolvedValue('v0.24.0');
     renderUpdates();
     fireEvent.click(await screen.findByRole('button', { name: 'Update CLI' }));
     await screen.findByText('CLI updated');
-    expect(screen.queryByText(/GitHub limits how often/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Couldn’t reach github.com/)).not.toBeInTheDocument();
   });
 
   it('still offers an app version found before a check fails', async () => {

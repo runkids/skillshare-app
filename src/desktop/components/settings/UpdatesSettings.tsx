@@ -39,7 +39,6 @@ import {
 const APP_REPO = 'https://github.com/runkids/skillshare-app';
 const CLI_REPO = 'https://github.com/runkids/skillshare';
 const COULD_NOT_CHECK = 'Couldn’t reach github.com. Check your connection and try again.';
-const RATE_LIMITED = 'GitHub limits how often your network can check. Try again within an hour.';
 
 /** The webview ignores target=_blank, so hand external links to the system browser. */
 function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
@@ -264,7 +263,7 @@ function VersionRow({
         </span>
         {failure !== null && !rowsStale && (
           <span className="text-[13px] text-[var(--ink-2)]" title={failure || undefined}>
-            {/rate limit/i.test(failure) ? RATE_LIMITED : COULD_NOT_CHECK}
+            {COULD_NOT_CHECK}
           </span>
         )}
       </div>

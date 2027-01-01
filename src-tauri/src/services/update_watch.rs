@@ -509,7 +509,7 @@ mod tests {
     }
 
     fn failed() -> Result<Option<String>, String> {
-        Err("GitHub API rate limit exceeded. Try again later.".into())
+        Err("HTTP request failed".into())
     }
 
     #[test]

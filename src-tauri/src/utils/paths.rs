@@ -17,6 +17,30 @@ pub fn global_config_path() -> Result<PathBuf, String> {
     )
 }
 
+/// The CLI's cache directory, matching its config.CacheDir.
+pub fn cli_cache_dir() -> Result<PathBuf, String> {
+    let env_path = |name| std::env::var_os(name).map(PathBuf::from);
+    resolve_cli_cache_dir(
+        env_path("XDG_CACHE_HOME"),
+        env_path("APPDATA").filter(|_| cfg!(windows)),
+        dirs::home_dir(),
+    )
+}
+
+fn resolve_cli_cache_dir(
+    xdg_cache_home: Option<PathBuf>,
+    windows_app_data: Option<PathBuf>,
+    home: Option<PathBuf>,
+) -> Result<PathBuf, String> {
+    let nonempty = |path: &PathBuf| !path.as_os_str().is_empty();
+    xdg_cache_home
+        .filter(nonempty)
+        .or_else(|| windows_app_data.filter(nonempty))
+        .or_else(|| home.filter(nonempty).map(|path| path.join(".cache")))
+        .map(|base| base.join("skillshare"))
+        .ok_or_else(|| "Could not determine the CLI's cache directory".to_string())
+}
+
 /// Match the CLI's config.ConfigPath and config.BaseDir precedence.
 fn resolve_cli_config_path(
     config_override: Option<PathBuf>,
@@ -66,11 +90,26 @@ pub fn logs_dir() -> PathBuf {
 
 #[cfg(test)]
 mod tests {
-    use super::resolve_cli_config_path;
+    use super::{resolve_cli_cache_dir, resolve_cli_config_path};
     use std::path::PathBuf;
 
     fn path(value: &str) -> Option<PathBuf> {
         Some(PathBuf::from(value))
+    }
+
+    #[test]
+    fn cache_dir_follows_the_cli_order() {
+        let (xdg, roaming, home) = (path("/xdg"), path("/roaming"), path("/home/user"));
+        for (xdg, roaming, expected) in [
+            (xdg, roaming.clone(), "/xdg/skillshare"),
+            (path(""), roaming, "/roaming/skillshare"),
+            (None, None, "/home/user/.cache/skillshare"),
+        ] {
+            assert_eq!(
+                resolve_cli_cache_dir(xdg, roaming, home.clone()),
+                Ok(PathBuf::from(expected))
+            );
+        }
     }
 
     #[test]

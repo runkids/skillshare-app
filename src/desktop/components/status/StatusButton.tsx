@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { tauriBridge } from '../../api/tauri-bridge';
 import { useTauri } from '../../context/TauriContext';
 import { useProjects } from '../../context/ProjectContext';
+import { checkAppNow } from '../../hooks/useAppUpdate';
 import { useAudit } from '../../hooks/useAudit';
 import { useServerStopped, clearServerStopped } from '../../hooks/useServerStopped';
 import { useSourceHealth } from '../../hooks/useSourceHealth';
@@ -73,8 +74,8 @@ export default function StatusButton() {
 
   function checkNow() {
     setChecking(true);
-    tauriBridge
-      .checkStatusNow()
+    // The app row on Updates reads its own check, so run that one too.
+    Promise.all([tauriBridge.checkStatusNow(), checkAppNow()])
       .catch((e) => console.warn('Status check failed:', e))
       .finally(() => {
         setChecking(false);

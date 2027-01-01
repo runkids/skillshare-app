@@ -67,15 +67,11 @@ pub async fn upgrade_cli(
         server.stop().await?;
     }
 
-    let upgraded = cli_manager::exec_streaming(
-        &cli_path,
-        &["upgrade".to_string(), "--force".to_string()],
-        |line| {
-            if let Some(s) = cli_manager::upgrade_step(line) {
-                step(s);
-            }
-        },
-    )
+    let upgraded = cli_manager::upgrade(&cli_path, |line| {
+        if let Some(s) = cli_manager::upgrade_step(line) {
+            step(s);
+        }
+    })
     .await;
 
     // Restart on the new binary, or bring the server back on Windows even if the upgrade
