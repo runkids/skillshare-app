@@ -427,7 +427,7 @@ pub async fn upgrade(cli_path: &str, mut on_line: impl FnMut(&str)) -> Result<()
 }
 
 /// Whether `upgrade` stopped because it could not look up the latest CLI version.
-/// The Skill row can say the same about the skill. Before v0.25 the CLI only said
+/// The Skill row can say the same about the skill. Before v0.24 the CLI only said
 /// "Skipped (rate limited)".
 fn upgrade_lookup_failed(output: &str) -> bool {
     output.lines().any(|line| {
