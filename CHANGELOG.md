@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.10.4](https://github.com/runkids/skillshare-app/compare/v0.10.3...v0.10.4) (2027-01-01)
+
+
+### Bug Fixes
+
+* check and update the CLI without GitHub's API limit ([#161](https://github.com/runkids/skillshare-app/issues/161)) ([1a11708](https://github.com/runkids/skillshare-app/commit/1a11708d6c978f1a41aaa18ef927381eaadf3dc9))
+
 ## [0.10.3](https://github.com/runkids/skillshare-app/compare/v0.10.2...v0.10.3) (2026-12-03)
 
 
