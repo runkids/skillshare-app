@@ -16,7 +16,12 @@ import {
   retryFailedCheck,
   useAppUpdate,
 } from '../../hooks/useAppUpdate';
-import { clearCliUpgrade, upgradeCli, useCliUpgrade } from '../../hooks/useCliUpgrade';
+import {
+  clearCliUpgrade,
+  isPackageManagerUpgrade,
+  upgradeCli,
+  useCliUpgrade,
+} from '../../hooks/useCliUpgrade';
 import { checkResourcesNow, checkVersionsNow, useVersionResults } from '../../hooks/useUpdates';
 import { setUpdatePolicy, useUpdatePolicy } from '../../hooks/useUpdatePolicy';
 import {
@@ -339,7 +344,8 @@ export default function UpdatesSettings() {
   const versionsChecking = !policy || checkRunning || app.status === 'checking';
   // While the app waits for a manual restart, a check only spins its button.
   const rowsStale = versionsChecking && !busy && app.phase !== 'restart-failed';
-  const canStartUpdate = !busy && !appStopped && cli.status !== 'error' && !rowsStale;
+  const cliStopped = cli.status === 'error' && !isPackageManagerUpgrade(cli.error);
+  const canStartUpdate = !busy && !appStopped && !cliStopped && !rowsStale;
   const bothAvailable = canStartUpdate && Boolean(appAvailable && cliAvailable);
 
   const runCli = (then?: () => unknown) =>

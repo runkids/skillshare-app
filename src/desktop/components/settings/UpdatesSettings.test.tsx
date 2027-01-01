@@ -190,13 +190,15 @@ describe('UpdatesSettings app', () => {
     expect(screen.getByText(/installed with Nix/)).toBeInTheDocument();
   });
 
-  it('offers no retry for a CLI that only a package manager can update', async () => {
+  it('offers the app update but no retry for a CLI that only a package manager can update', async () => {
+    appUpdate();
     mocks.updates.cli = 'v0.24.0';
     mocks.upgradeCli.mockRejectedValue('v0.23.0 → v0.24.0 available · installed with Nix');
     renderUpdates();
     fireEvent.click(await screen.findByRole('button', { name: 'Update CLI' }));
     expect(await screen.findByText(/installed with Nix/)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update and restart' })).toBeInTheDocument();
   });
 
   it('never brings the row buttons back between the CLI and the app in Update both', async () => {
