@@ -306,6 +306,15 @@ fn unannounced(
     lines
 }
 
+/// What a notification may mention: no versions while automatic checks are off.
+fn announceable(found: &AvailableUpdates, versions_allowed: bool) -> AvailableUpdates {
+    let mut found = found.clone();
+    if !versions_allowed {
+        found.clear_versions();
+    }
+    found
+}
+
 fn forget_cleared_resources(
     meta: &mut crate::models::app_state::CliMeta,
     found: &AvailableUpdates,
@@ -405,10 +414,12 @@ pub async fn check(app: &AppHandle, notify: bool) -> AvailableUpdates {
         found = with_versions_of(found, &*state.0.lock().await);
         found.apply_versions(meta.version.as_deref(), cli, latest);
     }
-    // A preference changed while a check was in flight must not restore a notification.
-    if !super::update_policy::enabled().await {
-        found.clear_versions();
+    // With checks off, or turned off meanwhile, keep only what a manual check stored.
+    let versions_allowed = super::update_policy::enabled().await;
+    if !versions_allowed {
+        found = with_versions_of(found, &*state.0.lock().await);
     }
+    let announced = announceable(&found, versions_allowed);
 
     // In the foreground the title bar badge is enough.
     let background = notify && !main_window_focused(app);
@@ -417,7 +428,7 @@ pub async fn check(app: &AppHandle, notify: bool) -> AvailableUpdates {
         forget_cleared_resources(meta, &found);
         meta.last_update_check = Some(Utc::now().to_rfc3339());
         if background && meta.notify_update.unwrap_or(true) {
-            unannounced(&found, meta)
+            unannounced(&announced, meta)
         } else {
             Vec::new()
         }
@@ -568,6 +579,19 @@ mod tests {
         let first = unannounced(&found, &mut meta).len();
         let second = unannounced(&found, &mut meta).len();
         assert_eq!((first, second), (1, 0));
+    }
+
+    #[test]
+    fn versions_are_announced_only_while_automatic_checks_are_on() {
+        let found = AvailableUpdates {
+            cli: Some("v0.39.0".into()),
+            ..skills(&["pdf"])
+        };
+        let lines = |allowed| {
+            let mut meta = crate::models::app_state::CliMeta::default();
+            unannounced(&announceable(&found, allowed), &mut meta).len()
+        };
+        assert_eq!((lines(true), lines(false)), (2, 1));
     }
 
     fn skills(names: &[&str]) -> AvailableUpdates {
