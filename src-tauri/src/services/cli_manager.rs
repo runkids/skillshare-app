@@ -782,7 +782,10 @@ pub async fn check_latest_release() -> Result<(String, String), String> {
         .await
         .map_err(|e| format!("HTTP request failed: {e}"))?;
 
-    if resp.status() == reqwest::StatusCode::FORBIDDEN {
+    if matches!(
+        resp.status(),
+        reqwest::StatusCode::FORBIDDEN | reqwest::StatusCode::TOO_MANY_REQUESTS
+    ) {
         return Err("GitHub API rate limit exceeded. Try again later.".to_string());
     }
 

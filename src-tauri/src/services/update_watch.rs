@@ -18,12 +18,14 @@ const WAKE_INTERVAL: Duration = Duration::from_secs(60);
 /// `skillshare check` fetches every source repo; give up rather than hang on a slow remote.
 const RESOURCE_CHECK_TIMEOUT: Duration = Duration::from_secs(60);
 
-/// Newer versions found by the last check; `None` means up to date (or unknown).
+/// Newer versions found by the last check; `None` means none is known.
 #[derive(Debug, Clone, Default, PartialEq, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AvailableUpdates {
     pub cli: Option<String>,
     pub app: Option<String>,
+    /// Why the last CLI version check failed; `cli` then keeps what was found before it.
+    pub cli_error: Option<String>,
     /// Per-kind resources in the active project with upstream changes, sorted.
     pub skills: Vec<String>,
     pub repositories: Vec<String>,
@@ -34,6 +36,37 @@ pub struct AvailableUpdates {
 impl AvailableUpdates {
     pub fn resource_count(&self) -> usize {
         self.skills.len() + self.repositories.len() + self.agents.len() + self.plugins.len()
+    }
+
+    /// Store a version check. A failed half keeps the version found before, unless the CLI
+    /// has reached it since.
+    fn apply_versions(
+        &mut self,
+        current_cli: Option<&str>,
+        cli: Result<Option<String>, String>,
+        app: Result<Option<String>, String>,
+    ) {
+        match cli {
+            Ok(found) => {
+                self.cli = found;
+                self.cli_error = None;
+            }
+            Err(e) => {
+                log::warn!("CLI update check failed: {e}");
+                self.cli
+                    .take_if(|found| !current_cli.is_some_and(|current| is_newer(found, current)));
+                self.cli_error = Some(e);
+            }
+        }
+        match app {
+            Ok(found) => self.app = found,
+            Err(e) => log::warn!("App update check failed: {e}"),
+        }
+    }
+
+    /// Forget every version result; returns whether there was one.
+    pub fn clear_versions(&mut self) -> bool {
+        self.cli.take().is_some() | self.app.take().is_some() | self.cli_error.take().is_some()
     }
 
     fn resource_summary(&self) -> String {
@@ -77,29 +110,18 @@ fn is_due(last_check: Option<&str>, now: DateTime<Utc>) -> bool {
         .is_none_or(|last| now.signed_duration_since(last).num_hours() >= CHECK_EVERY_HOURS)
 }
 
-async fn latest_cli(current: Option<&str>) -> Option<String> {
-    let current = current?;
-    match cli_manager::check_latest_release().await {
-        Ok((tag, _)) => is_newer(&tag, current).then_some(tag),
-        Err(e) => {
-            log::warn!("CLI update check failed: {e}");
-            None
-        }
-    }
+async fn latest_cli(current: Option<&str>) -> Result<Option<String>, String> {
+    let Some(current) = current else {
+        return Ok(None);
+    };
+    let (tag, _) = cli_manager::check_latest_release().await?;
+    Ok(is_newer(&tag, current).then_some(tag))
 }
 
-async fn latest_app(app: &AppHandle) -> Option<String> {
-    let updater = app
-        .updater()
-        .map_err(|e| log::warn!("Updater unavailable: {e}"))
-        .ok()?;
-    match updater.check().await {
-        Ok(update) => update.map(|u| u.version),
-        Err(e) => {
-            log::warn!("App update check failed: {e}");
-            None
-        }
-    }
+async fn latest_app(app: &AppHandle) -> Result<Option<String>, String> {
+    let updater = app.updater().map_err(|e| e.to_string())?;
+    let update = updater.check().await.map_err(|e| e.to_string())?;
+    Ok(update.map(|u| u.version))
 }
 
 /// One entry of `skillshare check --json`'s `skills` or `tracked_repos` list.
@@ -329,6 +351,7 @@ fn with_versions_of(resources: AvailableUpdates, current: &AvailableUpdates) -> 
     AvailableUpdates {
         cli: current.cli.clone(),
         app: current.app.clone(),
+        cli_error: current.cli_error.clone(),
         ..resources
     }
 }
@@ -348,9 +371,11 @@ pub async fn check_versions(app: &AppHandle, automatic: bool) -> AvailableUpdate
     let allowed = !automatic || super::update_policy::enabled().await;
     let updates = app.state::<UpdateState>();
     let mut state = updates.0.lock().await;
-    let (cli, latest) = if allowed { (cli, latest) } else { (None, None) };
-    state.cli = cli;
-    state.app = latest;
+    if allowed {
+        state.apply_versions(meta.version.as_deref(), cli, latest);
+    } else {
+        state.clear_versions();
+    }
     let found = state.clone();
     publish(app, &found);
     found
@@ -376,13 +401,13 @@ pub async fn check(app: &AppHandle, notify: bool) -> AvailableUpdates {
     resource_updates(&mut found).await;
     if super::update_policy::enabled().await {
         let (cli, latest) = tokio::join!(latest_cli(meta.version.as_deref()), latest_app(app));
-        found.cli = cli;
-        found.app = latest;
+        // The resource checks are slow: start from a version check that finished meanwhile.
+        found = with_versions_of(found, &*state.0.lock().await);
+        found.apply_versions(meta.version.as_deref(), cli, latest);
     }
     // A preference changed while a check was in flight must not restore a notification.
     if !super::update_policy::enabled().await {
-        found.cli = None;
-        found.app = None;
+        found.clear_versions();
     }
 
     // In the foreground the title bar badge is enough.
@@ -463,6 +488,43 @@ mod tests {
         let mut notified = vec!["a".to_string(), "b".to_string()];
         forget_cleared(&mut notified, &["b".to_string(), "c".to_string()]);
         assert_eq!(notified, vec!["b".to_string()]);
+    }
+
+    fn failed() -> Result<Option<String>, String> {
+        Err("GitHub API rate limit exceeded. Try again later.".into())
+    }
+
+    #[test]
+    fn failed_cli_check_is_reported_until_one_succeeds() {
+        let mut found = AvailableUpdates::default();
+        found.apply_versions(Some("v0.38.10"), failed(), Ok(None));
+        assert!(found.cli_error.is_some());
+        found.apply_versions(Some("v0.38.10"), Ok(None), Ok(None));
+        assert_eq!(found.cli_error, None);
+    }
+
+    #[test]
+    fn failed_check_keeps_versions_found_before() {
+        let mut found = AvailableUpdates {
+            cli: Some("v0.39.0".into()),
+            app: Some("0.11.0".into()),
+            ..Default::default()
+        };
+        found.apply_versions(Some("v0.38.10"), failed(), failed());
+        assert_eq!(
+            (found.cli.as_deref(), found.app.as_deref()),
+            (Some("v0.39.0"), Some("0.11.0"))
+        );
+    }
+
+    #[test]
+    fn failed_check_drops_a_cli_version_installed_since() {
+        let mut found = AvailableUpdates {
+            cli: Some("v0.39.0".into()),
+            ..Default::default()
+        };
+        found.apply_versions(Some("v0.39.0"), failed(), Ok(None));
+        assert_eq!(found.cli, None);
     }
 
     #[test]

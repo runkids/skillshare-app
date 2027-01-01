@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   updates: {
     cli: null,
     app: null,
+    cliError: null,
     skills: [],
     repositories: [],
     agents: [],

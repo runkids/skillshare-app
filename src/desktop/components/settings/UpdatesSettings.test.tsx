@@ -20,6 +20,7 @@ const mocks = vi.hoisted(() => ({
   updates: {
     cli: null as string | null,
     app: null as string | null,
+    cliError: null as string | null,
     skills: [] as string[],
     agents: [] as string[],
     plugins: [] as string[],
@@ -95,6 +96,7 @@ beforeEach(() => {
   resetCliUpgradeForTests();
   vi.mocked(check).mockResolvedValue(null);
   mocks.updates.cli = null;
+  mocks.updates.cliError = null;
   localStorage.clear();
 });
 afterEach(() => vi.useRealTimers());
@@ -289,6 +291,40 @@ describe('UpdatesSettings checks', () => {
     vi.mocked(check).mockRejectedValue(new Error('network down'));
     renderUpdates();
     expect(await screen.findByText('Couldn’t check')).toBeInTheDocument();
+  });
+
+  it('says GitHub limited the CLI check instead of up to date', async () => {
+    mocks.updates.cliError = 'GitHub API rate limit exceeded. Try again later.';
+    renderUpdates();
+    expect(await screen.findByText(/GitHub limits how often/)).toBeInTheDocument();
+    expect(screen.getByText('Couldn’t check')).toBeInTheDocument();
+  });
+
+  it('still offers a CLI version found before the check failed', async () => {
+    mocks.updates.cli = 'v0.24.0';
+    mocks.updates.cliError = 'HTTP request failed';
+    renderUpdates();
+    expect(await screen.findByRole('button', { name: 'Update CLI' })).toBeInTheDocument();
+  });
+
+  it('does not doubt a CLI that was just updated when the check after it fails', async () => {
+    mocks.updates.cli = 'v0.24.0';
+    mocks.updates.cliError = 'rate limit';
+    mocks.upgradeCli.mockResolvedValue('v0.24.0');
+    renderUpdates();
+    fireEvent.click(await screen.findByRole('button', { name: 'Update CLI' }));
+    await screen.findByText('CLI updated');
+    expect(screen.queryByText(/GitHub limits how often/)).not.toBeInTheDocument();
+  });
+
+  it('still offers an app version found before a check fails', async () => {
+    appUpdate();
+    renderUpdates();
+    await screen.findByRole('button', { name: 'Update and restart' });
+    vi.mocked(check).mockRejectedValue(new Error('network down'));
+    fireEvent.click(screen.getByRole('button', { name: 'Check versions' }));
+    expect(await screen.findByText(/Couldn’t reach github.com/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Update and restart' })).toBeInTheDocument();
   });
 
   it('keeps the versions check usable while the app waits for a manual restart', async () => {

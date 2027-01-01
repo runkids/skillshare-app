@@ -9,7 +9,7 @@ import { SettingsHeader, SettingsList, SettingsRow, StatusDot } from './Settings
 
 export default function CliSettings() {
   const { appInfo } = useTauri();
-  const { cli: cliUpdate } = useUpdates();
+  const { cli: cliUpdate, cliError } = useUpdates();
   const navigate = useNavigate();
   const [cliPath, setCliPath] = useState<string | null>(null);
 
@@ -33,6 +33,8 @@ export default function CliSettings() {
             <Button size="sm" variant="secondary" onClick={() => navigate('/settings?tab=updates')}>
               {cliUpdate} available
             </Button>
+          ) : cliError ? (
+            <StatusDot tone="warn">Couldn’t check</StatusDot>
           ) : (
             <StatusDot tone="ok">Latest</StatusDot>
           )}

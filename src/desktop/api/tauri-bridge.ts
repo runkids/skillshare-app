@@ -17,6 +17,8 @@ export interface InstallPlatform {
 export interface AvailableUpdates {
   cli: string | null;
   app: string | null;
+  /** Why the last CLI version check failed; `cli` then keeps what was found before it. */
+  cliError: string | null;
   /** Per-kind resources in the active project with upstream changes. */
   skills: string[];
   repositories: string[];

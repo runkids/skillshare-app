@@ -83,7 +83,7 @@ pub async fn refresh(app: &AppHandle) -> Result<UpdatePolicy, String> {
     if !policy.enabled {
         let state = app.state::<super::update_watch::UpdateState>();
         let mut found = state.0.lock().await;
-        if found.cli.take().is_some() | found.app.take().is_some() {
+        if found.clear_versions() {
             let _ = app.emit(super::update_watch::UPDATES_EVENT, &*found);
         }
     }

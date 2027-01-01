@@ -14,7 +14,12 @@ vi.mock('@tauri-apps/plugin-updater', () => ({ check: vi.fn() }));
 vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }));
 vi.mock('@tauri-apps/plugin-opener', () => ({ openUrl: vi.fn() }));
 vi.mock('../../context/TauriContext', () => ({ useTauri: () => ({ appInfo: null }) }));
-vi.mock('../../hooks/useUpdates', () => ({ useUpdates: () => ({ cli: null, app: null }) }));
+const updates = vi.hoisted(() => ({
+  cli: null,
+  app: null,
+  cliError: null as string | null,
+}));
+vi.mock('../../hooks/useUpdates', () => ({ useUpdates: () => updates }));
 vi.mock('../../api/tauri-bridge', () => ({
   tauriBridge: {
     openLogsFolder: vi.fn(),
@@ -36,6 +41,21 @@ beforeEach(() => {
   resetAppUpdateForTests();
   resetUpdatePolicyForTests();
   vi.mocked(check).mockResolvedValue(null);
+  updates.cliError = null;
+});
+
+describe('AboutSettings status', () => {
+  it('does not say up to date after a failed CLI check', () => {
+    updates.cliError = 'rate limit';
+    renderAbout();
+    expect(screen.getByText('Couldn’t check')).toBeInTheDocument();
+  });
+
+  it('does not say up to date after a failed app check', async () => {
+    vi.mocked(check).mockRejectedValue(new Error('network down'));
+    renderAbout();
+    expect(await screen.findByText('Couldn’t check')).toBeInTheDocument();
+  });
 });
 
 describe('AboutSettings links', () => {

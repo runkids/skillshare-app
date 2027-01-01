@@ -7,6 +7,7 @@ import { currentUpdatePolicy, useUpdatePolicy } from './useUpdatePolicy';
 const NONE: AvailableUpdates = {
   cli: null,
   app: null,
+  cliError: null,
   skills: [],
   repositories: [],
   agents: [],
@@ -16,12 +17,12 @@ const NONE: AvailableUpdates = {
 // Module-level store fed by the Rust background check (launch, then every 24h).
 let state = NONE;
 let results = NONE;
-let manualVersions: Pick<AvailableUpdates, 'cli' | 'app'> | null = null;
+let manualVersions: Pick<AvailableUpdates, 'cli' | 'app' | 'cliError'> | null = null;
 let started = false;
 const listeners = new Set<() => void>();
 
 function publish(next: AvailableUpdates, manual = false) {
-  if (manual) manualVersions = { cli: next.cli, app: next.app };
+  if (manual) manualVersions = { cli: next.cli, app: next.app, cliError: next.cliError };
   else if (currentUpdatePolicy()?.enabled) manualVersions = null;
   state = next;
   results = manualVersions ? { ...next, ...manualVersions } : next;
@@ -81,7 +82,7 @@ export function useUpdates() {
   const updates = useSyncExternalStore(subscribe, () => state);
   const policy = useUpdatePolicy();
   return useMemo(
-    () => (policy?.enabled ? updates : { ...updates, cli: null, app: null }),
+    () => (policy?.enabled ? updates : { ...updates, cli: null, app: null, cliError: null }),
     [updates, policy?.enabled]
   );
 }

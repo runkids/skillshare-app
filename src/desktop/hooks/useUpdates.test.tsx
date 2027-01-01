@@ -13,7 +13,15 @@ const mocks = vi.hoisted(() => ({
   check: vi.fn(),
   policyEnabled: false,
 }));
-const empty = { cli: null, app: null, skills: [], repositories: [], agents: [], plugins: [] };
+const empty = {
+  cli: null,
+  app: null,
+  cliError: null,
+  skills: [],
+  repositories: [],
+  agents: [],
+  plugins: [],
+};
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
 vi.mock('@tauri-apps/api/event', () => ({
   listen: (name: string, handler: (e: { payload: unknown }) => void) => {
@@ -74,6 +82,17 @@ it('retains manual results after disabled-policy background clearing without res
   act(() => mocks.handlers.get('updates-available')?.({ payload: empty }));
   expect(result.current.manual.cli).toBe('9.9.9');
   expect(result.current.notifications.cli).toBeNull();
+});
+
+it('keeps a failed manual check after disabled-policy background clearing', async () => {
+  const { result } = renderHook(() => useVersionResults());
+  await act(async () => {});
+  mocks.check.mockResolvedValue({ ...empty, cliError: 'rate limit' });
+  await act(async () => {
+    await checkVersionsNow();
+  });
+  act(() => mocks.handlers.get('updates-available')?.({ payload: empty }));
+  expect(result.current.cliError).toBe('rate limit');
 });
 
 it('retains manual results when opt-out is published before cache clearing', async () => {

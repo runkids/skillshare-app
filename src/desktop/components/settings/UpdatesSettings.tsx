@@ -38,6 +38,7 @@ import {
 const APP_REPO = 'https://github.com/runkids/skillshare-app';
 const CLI_REPO = 'https://github.com/runkids/skillshare';
 const COULD_NOT_CHECK = 'Couldn’t reach github.com. Check your connection and try again.';
+const RATE_LIMITED = 'GitHub limits how often your network can check. Try again within an hour.';
 
 /** The webview ignores target=_blank, so hand external links to the system browser. */
 function ExternalLink({ href, children }: { href: string; children: ReactNode }) {
@@ -210,8 +211,7 @@ function VersionRow({
   available,
   releasesUrl,
   rowsStale,
-  checkFailed,
-  failureTitle,
+  failure,
   action,
 }: {
   icon: ReactNode;
@@ -223,12 +223,12 @@ function VersionRow({
   releasesUrl: string;
   /** A check is replacing what the row shows. */
   rowsStale: boolean;
-  checkFailed: boolean;
-  failureTitle?: string;
+  /** Why the last check failed, if it did. */
+  failure: string | null;
   /** The update button; without one the row shows its status. */
   action: ReactNode;
 }) {
-  const status = rowsStale ? null : checkFailed ? (
+  const status = rowsStale ? null : failure !== null ? (
     <StatusDot tone="warn">Couldn’t check</StatusDot>
   ) : !available ? (
     <StatusDot tone="ok">Up to date</StatusDot>
@@ -256,9 +256,9 @@ function VersionRow({
             </>
           )}
         </span>
-        {checkFailed && !rowsStale && (
-          <span className="text-[13px] text-[var(--ink-2)]" title={failureTitle}>
-            {COULD_NOT_CHECK}
+        {failure !== null && !rowsStale && (
+          <span className="text-[13px] text-[var(--ink-2)]" title={failure || undefined}>
+            {/rate limit/i.test(failure) ? RATE_LIMITED : COULD_NOT_CHECK}
           </span>
         )}
       </div>
@@ -327,7 +327,9 @@ export default function UpdatesSettings() {
   }, [ticking]);
 
   const appAvailable = app.version;
-  const cliAvailable = cli.status === 'done' || cli.status === 'up-to-date' ? null : updates.cli;
+  const cliCurrent = cli.status === 'done' || cli.status === 'up-to-date';
+  const cliAvailable = cliCurrent ? null : updates.cli;
+  const cliFailure = cliCurrent ? null : (updates.cliError ?? (cliCheckFailed ? '' : null));
   const appStopped = isInstallStopped(app.phase);
   const versionsChecking = !policy || checkRunning || app.status === 'checking';
   // While the app waits for a manual restart, a check only spins its button.
@@ -513,8 +515,7 @@ export default function UpdatesSettings() {
             available={appAvailable}
             releasesUrl={APP_REPO}
             rowsStale={rowsStale}
-            checkFailed={app.status === 'error'}
-            failureTitle={app.error ?? undefined}
+            failure={app.status === 'error' ? (app.error ?? '') : null}
             action={
               canStartUpdate && appAvailable ? (
                 <Button
@@ -535,7 +536,7 @@ export default function UpdatesSettings() {
             available={cliAvailable}
             releasesUrl={CLI_REPO}
             rowsStale={rowsStale}
-            checkFailed={cliCheckFailed}
+            failure={cliFailure}
             action={
               canStartUpdate && cliAvailable ? (
                 <Button

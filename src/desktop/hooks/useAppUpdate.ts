@@ -105,9 +105,9 @@ function runCheck(manual = true): Promise<void> {
         }, 3000);
       }
     } catch (err) {
+      // Keep an update found before: it can still be installed.
       setState({
         status: 'error',
-        update: null,
         error: err instanceof Error ? err.message : String(err),
       });
     } finally {
