@@ -15,7 +15,7 @@ static APP_QUITTING: AtomicBool = AtomicBool::new(false);
 
 #[allow(clippy::expect_used)]
 pub fn run() {
-    tauri::Builder::default()
+    let app = tauri::Builder::default()
         .plugin(
             tauri_plugin_log::Builder::new()
                 .level(log::LevelFilter::Info)
@@ -75,6 +75,8 @@ pub fn run() {
             commands::app::set_notify_sync,
             commands::app::get_auto_sync,
             commands::app::set_auto_sync,
+            commands::app::get_show_in_dock,
+            commands::app::set_show_in_dock,
             commands::app::get_available_updates,
             commands::app::open_logs_folder,
             commands::app::export_diagnostics,
@@ -132,25 +134,36 @@ pub fn run() {
             }
         })
         .build(tauri::generate_context!())
-        .expect("error while building tauri application")
-        .run(|app, event| {
-            // `relaunch_app` can fall back to Tauri's restart, which macOS starts behind
-            // the app in front; bring the window up on start either way.
-            if let tauri::RunEvent::Ready = &event {
-                show_main_window(app);
-            }
-            #[cfg(target_os = "macos")]
-            if let tauri::RunEvent::Reopen { .. } = &event {
-                show_main_window(app);
-            }
-            if let tauri::RunEvent::ExitRequested { .. } = event {
-                // Safety net: stop the CLI server on any exit path
-                let server = app.state::<ServerManager>().inner().clone();
-                tauri::async_runtime::block_on(async move {
-                    let _ = server.stop().await;
-                });
-            }
-        });
+        .expect("error while building tauri application");
+
+    // Set before the event loop starts: `setup` runs after launch, so the icon would
+    // show in the Dock for a moment first.
+    #[cfg(target_os = "macos")]
+    let app = {
+        let mut app = app;
+        app.set_activation_policy(saved_activation_policy());
+        app
+    };
+
+    app.run(|app, event| {
+        // `relaunch_app` can fall back to Tauri's restart, which macOS starts behind
+        // the app in front; bring the window up on start either way.
+        if let tauri::RunEvent::Ready = &event {
+            show_main_window(app);
+        }
+        #[cfg(target_os = "macos")]
+        if let tauri::RunEvent::Reopen { .. } = &event {
+            // Opening a running app again puts a hidden Dock icon back.
+            refresh_dock_icon(app);
+        }
+        if let tauri::RunEvent::ExitRequested { .. } = event {
+            // Safety net: stop the CLI server on any exit path
+            let server = app.state::<ServerManager>().inner().clone();
+            tauri::async_runtime::block_on(async move {
+                let _ = server.stop().await;
+            });
+        }
+    });
 }
 
 // ── System Tray ─────────────────────────────────────────────────────
@@ -179,6 +192,30 @@ fn show_main_window(app: &tauri::AppHandle) {
         let _ = window.unminimize();
         let _ = window.set_focus();
     }
+}
+
+/// An `Accessory` app has no Dock icon and is opened from the tray.
+#[cfg(target_os = "macos")]
+fn saved_activation_policy() -> tauri::ActivationPolicy {
+    if commands::app::get_show_in_dock() {
+        tauri::ActivationPolicy::Regular
+    } else {
+        tauri::ActivationPolicy::Accessory
+    }
+}
+
+/// Apply the saved "Show in Dock" setting to the running app. macOS deactivates an app
+/// that leaves the Dock, so bring the window the user is in back to the front.
+pub(crate) fn refresh_dock_icon(app: &tauri::AppHandle) {
+    #[cfg(target_os = "macos")]
+    {
+        if let Err(e) = app.set_activation_policy(saved_activation_policy()) {
+            log::warn!("Could not update the Dock icon: {e}");
+        }
+        show_main_window(app);
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = app;
 }
 
 pub(crate) use tray::{

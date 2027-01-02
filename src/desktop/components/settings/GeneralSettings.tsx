@@ -8,6 +8,7 @@ import Switch from '../../../components/Switch';
 import { tauriBridge, AUTO_SYNC_CHANGED_EVENT } from '../../api/tauri-bridge';
 import { useTauri } from '../../context/TauriContext';
 import { useProjects } from '../../context/ProjectContext';
+import { isMacOS } from '../../utils/platform';
 import { SettingsHeader, SettingsList, SettingsRow, SettingsSection } from './SettingsLayout';
 
 export default function GeneralSettings() {
@@ -22,6 +23,7 @@ export default function GeneralSettings() {
   const [resetting, setResetting] = useState(false);
   const [notifySync, setNotifySync] = useState(true);
   const [autoSync, setAutoSync] = useState(false);
+  const [showInDock, setShowInDock] = useState(true);
 
   useEffect(() => {
     tauriBridge.getPreferredPort().then((p) => setPort(String(p)));
@@ -33,6 +35,12 @@ export default function GeneralSettings() {
       .getAutoSync()
       .then(setAutoSync)
       .catch(() => {});
+    if (isMacOS()) {
+      tauriBridge
+        .getShowInDock()
+        .then(setShowInDock)
+        .catch(() => {});
+    }
   }, []);
 
   useEffect(() => {
@@ -61,6 +69,16 @@ export default function GeneralSettings() {
       await tauriBridge.setAutoSync(enabled);
     } catch (err) {
       setAutoSync(!enabled);
+      setToggleError(err instanceof Error ? err.message : String(err));
+    }
+  };
+
+  const handleShowInDock = async (enabled: boolean) => {
+    setShowInDock(enabled);
+    try {
+      await tauriBridge.setShowInDock(enabled);
+    } catch (err) {
+      setShowInDock(!enabled);
       setToggleError(err instanceof Error ? err.message : String(err));
     }
   };
@@ -161,6 +179,20 @@ export default function GeneralSettings() {
               describedBy="auto-sync-hint"
             />
           </SettingsRow>
+          {isMacOS() && (
+            <SettingsRow
+              id="show-in-dock"
+              label="Show in Dock"
+              hint="When off, open the app from its menu bar icon."
+            >
+              <Switch
+                checked={showInDock}
+                onChange={handleShowInDock}
+                labelledBy="show-in-dock"
+                describedBy="show-in-dock-hint"
+              />
+            </SettingsRow>
+          )}
         </SettingsList>
         {toggleError && (
           <p role="alert" className="m-0 text-[13px] text-[var(--bad)]">

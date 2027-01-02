@@ -9,6 +9,9 @@ const mocks = vi.hoisted(() => ({
   getNotifySync: vi.fn(() => Promise.resolve(true)),
   setNotifySync: vi.fn<(enabled: boolean) => Promise<void>>(() => Promise.resolve()),
   setAutoSync: vi.fn<(enabled: boolean) => Promise<void>>(() => Promise.resolve()),
+  isMacOS: vi.fn(() => false),
+  getShowInDock: vi.fn(() => Promise.resolve(true)),
+  setShowInDock: vi.fn<(enabled: boolean) => Promise<void>>(() => Promise.resolve()),
 }));
 
 vi.mock('@tauri-apps/api/core', () => ({ isTauri: () => true }));
@@ -28,8 +31,11 @@ vi.mock('../../api/tauri-bridge', () => ({
     setNotifySync: mocks.setNotifySync,
     getAutoSync: () => Promise.resolve(false),
     setAutoSync: mocks.setAutoSync,
+    getShowInDock: mocks.getShowInDock,
+    setShowInDock: mocks.setShowInDock,
   },
 }));
+vi.mock('../../utils/platform', () => ({ isMacOS: mocks.isMacOS }));
 vi.mock('../../context/TauriContext', () => ({ useTauri: () => ({ refresh: vi.fn() }) }));
 vi.mock('../../context/ProjectContext', () => ({ useProjects: () => ({ refresh: vi.fn() }) }));
 
@@ -102,5 +108,33 @@ describe('GeneralSettings auto-sync', () => {
     expect(autoSync.getAttribute('aria-checked')).toBe('false');
     fireEvent.click(autoSync);
     await waitFor(() => expect(mocks.setAutoSync).toHaveBeenCalledWith(true));
+  });
+});
+
+describe('GeneralSettings Show in Dock', () => {
+  const dockSwitch = () => screen.queryByRole('switch', { name: 'Show in Dock' });
+
+  it('shows the saved setting on macOS and persists a toggle', async () => {
+    mocks.isMacOS.mockReturnValue(true);
+    mocks.getShowInDock.mockResolvedValueOnce(false);
+    render(
+      <MemoryRouter>
+        <GeneralSettings />
+      </MemoryRouter>
+    );
+    await waitFor(() => expect(dockSwitch()).toHaveAttribute('aria-checked', 'false'));
+    fireEvent.click(dockSwitch()!);
+    await waitFor(() => expect(mocks.setShowInDock).toHaveBeenCalledWith(true));
+  });
+
+  it('is hidden on other platforms', async () => {
+    mocks.isMacOS.mockReturnValue(false);
+    render(
+      <MemoryRouter>
+        <GeneralSettings />
+      </MemoryRouter>
+    );
+    await act(async () => {});
+    expect(dockSwitch()).toBeNull();
   });
 });
