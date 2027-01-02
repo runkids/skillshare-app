@@ -18,7 +18,8 @@ pnpm tauri bundle --debug --bundles app --config '{"bundle":{"createUpdaterArtif
 contents="$CARGO_TARGET_DIR/debug/bundle/macos/skillshare.app/Contents"
 plutil -extract CFBundleIconName raw "$contents/Info.plist"
 # actool gives every icon a dark look, so look for artwork only our .icon has.
-if ! assetutil --info "$contents/Resources/Assets.car" | grep -q logo-tinted; then
+# Not `grep -q`: it stops early, and pipefail would report assetutil as failed.
+if ! assetutil --info "$contents/Resources/Assets.car" | grep logo-tinted >/dev/null; then
   echo "The bundled icon was not compiled from AppIcon.icon" >&2
   exit 1
 fi
