@@ -20,6 +20,7 @@ Run the same checks as CI (`.github/workflows/ci.yml`), either on the host or wi
 | Docs | `python3 scripts/ai-context.py check` |
 | Release scripts | `pnpm test:release` |
 | Homebrew generator (macOS with Homebrew) | `pnpm test:homebrew` |
+| macOS app icon (macOS with Xcode 26 or later) | `scripts/check-app-icon.sh` |
 
 `cargo clippy` in `src-tauri/` needs `../dist` to exist (`pnpm build` creates it; CI runs `mkdir -p ../dist`).
 

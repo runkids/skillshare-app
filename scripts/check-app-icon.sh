@@ -13,6 +13,7 @@ actool --version --output-format human-readable-text
 cp -R "$icon" "$out/Icon.icon"
 mkdir "$out/car"
 actool "$out/Icon.icon" --compile "$out/car" --app-icon Icon --include-all-app-icons \
+  --accent-color AccentColor \
   --output-partial-info-plist "$out/info.plist" --output-format human-readable-text \
   --notices --warnings --enable-on-demand-resources NO --development-region en \
   --target-device mac --minimum-deployment-target 26.0 --platform macosx
