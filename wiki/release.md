@@ -27,7 +27,7 @@ How a version goes from `main` to users, and how to recover when a step fails. T
 - macOS 26 and later take the app icon from `icons/AppIcon.icon`: a light and a dark
   background behind `logo.png`, plus the white `logo-tinted.png` that macOS colours
   for its clear and tinted styles. The bundler compiles it with Xcode 26's `actool`;
-  older macOS versions use `icon.icns`. `tauri icon` does not write the `.icon`, so a new
+  `icon.icns` stays as the fallback. `tauri icon` does not write the `.icon`, so a new
   logo must also replace both images. CI bundles it with `scripts/check-app-icon.sh`,
   because the bundler only logs an error when `actool` is missing or too old. Keep the
   Tauri CLI at 2.12.6 or later: before that `actool` failed under the Node CLI
