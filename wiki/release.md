@@ -24,6 +24,11 @@ How a version goes from `main` to users, and how to recover when a step fails. T
   for one CLI version. After a CLI bump the prefetch step is skipped, so the
   bundler downloads the tools itself. Copy the new values from that version's
   `crates/tauri-bundler` source.
+- macOS 26 and later take the app icon from `icons/AppIcon.icon` (light and dark
+  background behind one logo layer), which the bundler compiles with Xcode 26's
+  `actool`; older versions use `icon.icns`. `tauri icon` does not write the `.icon`, so
+  a new logo must also replace its `Assets/logo.png`. Without a working `actool` the
+  bundler only logs an error, so CI runs `scripts/check-app-icon.sh`.
 - A tag, once created, uses up its version number even if the build fails. That is
   why v0.0.6 and v0.0.8 were never published. Don't try to reuse a version.
 
