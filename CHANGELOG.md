@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.11.0](https://github.com/runkids/skillshare-app/compare/v0.10.4...v0.11.0) (2027-01-02)
+
+
+### Features
+
+* add a setting to hide the Dock icon on macOS ([#166](https://github.com/runkids/skillshare-app/issues/166)) ([dc28751](https://github.com/runkids/skillshare-app/commit/dc287519f816f4e9405fae6a972d23ce5d5bf76b))
+* **icon:** add dark and tinted variants of the macOS app icon ([#167](https://github.com/runkids/skillshare-app/issues/167)) ([e477267](https://github.com/runkids/skillshare-app/commit/e47726769324003c4424c544565b2e6530e88cf2))
+
 ## [0.10.4](https://github.com/runkids/skillshare-app/compare/v0.10.3...v0.10.4) (2027-01-01)
 
 
