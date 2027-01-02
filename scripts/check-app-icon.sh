@@ -1,29 +1,24 @@
 #!/usr/bin/env bash
-# Compile the macOS app icon the way tauri-bundler does and check that it has a dark
-# variant. The bundler only logs an error and ships the light icon.icns when actool is
-# missing or older than Xcode 26, so a release build would not fail by itself.
-# Needs macOS with Xcode 26 or later.
+# Bundle the macOS app icon with the real Tauri bundler, around a stand-in binary so
+# nothing is compiled, and check that the app gets the icon with its dark variant.
+# The bundler only logs an error and ships the light icon.icns when actool is missing
+# or older than Xcode 26, so a release build would not fail by itself.
+# Needs macOS with Xcode 26 or later, and `pnpm install`.
 set -euo pipefail
+cd "$(dirname "$0")/.."
 
-icon="$(cd "$(dirname "$0")/.." && pwd)/src-tauri/icons/AppIcon.icon"
-out="$(mktemp -d)"
-trap 'rm -rf "$out"' EXIT
+CARGO_TARGET_DIR="$(mktemp -d)"
+export CARGO_TARGET_DIR
+trap 'rm -rf "$CARGO_TARGET_DIR"' EXIT
 
-actool --version --output-format human-readable-text
-cp -R "$icon" "$out/Icon.icon"
-mkdir "$out/car"
-actool "$out/Icon.icon" --compile "$out/car" --app-icon Icon --include-all-app-icons \
-  --accent-color AccentColor \
-  --output-partial-info-plist "$out/info.plist" --output-format human-readable-text \
-  --notices --warnings --enable-on-demand-resources NO --development-region en \
-  --target-device mac --minimum-deployment-target 26.0 --platform macosx
+mkdir "$CARGO_TARGET_DIR/debug"
+cp /bin/ls "$CARGO_TARGET_DIR/debug/skillshare-app"
+pnpm tauri bundle --debug --bundles app --config '{"bundle":{"createUpdaterArtifacts":false}}'
 
-info="$(assetutil --info "$out/car/Assets.car")"
-for want in '"AssetType" : "Icon Image"' 'NSAppearanceNameDarkAqua'; do
-  if ! grep -qF "$want" <<<"$info"; then
-    echo "The compiled icon has no $want" >&2
-    echo "$info" >&2
-    exit 1
-  fi
-done
-echo "The app icon compiles with a dark variant."
+contents="$CARGO_TARGET_DIR/debug/bundle/macos/skillshare.app/Contents"
+plutil -extract CFBundleIconName raw "$contents/Info.plist"
+if ! assetutil --info "$contents/Resources/Assets.car" | grep -q NSAppearanceNameDarkAqua; then
+  echo "The bundled icon has no dark variant" >&2
+  exit 1
+fi
+echo "The app icon is bundled with a dark variant."

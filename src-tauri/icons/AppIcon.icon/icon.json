@@ -31,7 +31,10 @@
       "layers": [
         {
           "glass": false,
-          "image-name": "logo.png",
+          "image-name-specializations": [
+            { "value": "logo.png" },
+            { "appearance": "tinted", "value": "logo-tinted.png" }
+          ],
           "name": "logo"
         }
       ],
