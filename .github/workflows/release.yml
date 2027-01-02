@@ -167,7 +167,7 @@ jobs:
       # tauri-bundler downloads its packaging tools anonymously from GitHub Releases,
       # which can time out (v0.8.0 failed twice on `http status: 504`). Cache them, and
       # fill a cache miss with the token; the bundler skips tools that are already there.
-      # Names and hashes match @tauri-apps/cli 2.12.0 (crates/tauri-bundler); after a
+      # Names and hashes match @tauri-apps/cli 2.12.6 (crates/tauri-bundler); after a
       # CLI bump, update them from that version's source.
       - name: Read Tauri CLI version
         id: tauri-cli
@@ -181,7 +181,7 @@ jobs:
           key: tauri-tools-${{ runner.os }}-${{ steps.tauri-cli.outputs.version }}
 
       - name: Prefetch Tauri bundler tools
-        if: steps.tauri-cli.outputs.version == '2.12.0'
+        if: steps.tauri-cli.outputs.version == '2.12.6'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -194,11 +194,11 @@ jobs:
           utils="$nsis/Plugins/x86-unicode/additional"
           mkdir -p "$dir"
           if [ ! -e "$utils/nsis_tauri_utils.dll" ]; then
-            rm -rf "$nsis" "$dir/nsis-3.11"
-            gh release download nsis-3.11 -R tauri-apps/binary-releases -p nsis-3.11.zip -D "$tmp"
-            echo "ef7ff767e5cbd9edd22add3a32c9b8f4500bb10d  $tmp/nsis-3.11.zip" | sha1sum -c
-            extract "$tmp/nsis-3.11.zip" "$dir"
-            mv "$dir/nsis-3.11" "$nsis"
+            rm -rf "$nsis" "$dir/nsis-3.13"
+            gh release download nsis-3.13 -R tauri-apps/binary-releases -p nsis-3.13.zip -D "$tmp"
+            echo "db14f8af2ea346b786c6ae19343f61aaf5e09b8e  $tmp/nsis-3.13.zip" | sha1sum -c
+            extract "$tmp/nsis-3.13.zip" "$dir"
+            mv "$dir/nsis-3.13" "$nsis"
             mkdir -p "$utils"
             gh release download nsis_tauri_utils-v0.5.3 -R tauri-apps/nsis-tauri-utils -p nsis_tauri_utils.dll -D "$utils"
             echo "75197fee3c6a814fe035788d1c34ead39349b860  $utils/nsis_tauri_utils.dll" | sha1sum -c
@@ -254,7 +254,7 @@ jobs:
       # tauri-bundler downloads its packaging tools anonymously from GitHub Releases,
       # which can time out (v0.8.0 failed twice on `http status: 504`). Cache them, and
       # fill a cache miss with the token; the bundler skips tools that are already there.
-      # Names and hashes match @tauri-apps/cli 2.12.0 (crates/tauri-bundler); after a
+      # Names and hashes match @tauri-apps/cli 2.12.6 (crates/tauri-bundler); after a
       # CLI bump, update them from that version's source.
       - name: Read Tauri CLI version
         id: tauri-cli
@@ -268,7 +268,7 @@ jobs:
           key: tauri-tools-${{ runner.os }}-${{ steps.tauri-cli.outputs.version }}
 
       - name: Prefetch Tauri bundler tools
-        if: steps.tauri-cli.outputs.version == '2.12.0'
+        if: steps.tauri-cli.outputs.version == '2.12.6'
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
