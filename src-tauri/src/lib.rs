@@ -153,7 +153,8 @@ pub fn run() {
         }
         #[cfg(target_os = "macos")]
         if let tauri::RunEvent::Reopen { .. } = &event {
-            show_main_window(app);
+            // Opening a running app again puts a hidden Dock icon back.
+            refresh_dock_icon(app);
         }
         if let tauri::RunEvent::ExitRequested { .. } = event {
             // Safety net: stop the CLI server on any exit path
