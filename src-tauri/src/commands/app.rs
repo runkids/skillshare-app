@@ -99,6 +99,20 @@ pub fn set_auto_sync(app: tauri::AppHandle, enabled: bool) -> Result<(), String>
 }
 
 #[tauri::command]
+pub fn get_show_in_dock() -> bool {
+    cli_manager::load_meta().show_in_dock.unwrap_or(true)
+}
+
+#[tauri::command]
+pub fn set_show_in_dock(app: tauri::AppHandle, enabled: bool) -> Result<(), String> {
+    let mut meta = cli_manager::load_meta();
+    meta.show_in_dock = Some(enabled);
+    cli_manager::save_meta(&meta)?;
+    crate::refresh_dock_icon(&app);
+    Ok(())
+}
+
+#[tauri::command]
 pub async fn get_available_updates(
     state: State<'_, update_watch::UpdateState>,
 ) -> Result<update_watch::AvailableUpdates, String> {
@@ -225,6 +239,7 @@ pub async fn reset_all_data(
     project_store::save(&store)?;
     crate::refresh_tray_project_label(&app);
     crate::tray::refresh_auto_sync(&app);
+    crate::refresh_dock_icon(&app);
     auto_sync::refresh(&app);
     crate::services::oplog_watch::refresh(&app);
 

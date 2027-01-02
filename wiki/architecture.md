@@ -77,7 +77,7 @@ Auto-sync, update checks, the operation log watcher, source health and the audit
   - `logs/app.log` (Info level, 1 MB, one rotated file) and `logs/server.log`.
 - `CliMeta` fields:
   - install: `version`, `path`, `source`, `installed_at`, `binary_modified_ms`;
-  - settings: `preferred_port`, `notify_sync`, `notify_update`, `auto_sync`;
+  - settings: `preferred_port`, `notify_sync`, `notify_update`, `auto_sync`, `show_in_dock` (macOS, applied in `lib.rs`);
   - sync tracking: `last_successful_sync` (project ID to RFC 3339 timestamp; tray age refreshes every minute);
   - update tracking: `last_update_check`, `notified_cli_version`, `notified_app_version`, `notified_skill_updates`, `notified_repository_updates`, `notified_agent_updates`, `notified_plugin_updates`, `notified_source_health`, `notified_audit_findings`.
 - Project store rules:

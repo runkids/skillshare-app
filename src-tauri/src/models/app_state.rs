@@ -16,6 +16,8 @@ pub struct CliMeta {
     pub notify_update: Option<bool>,
     /// Sync automatically when the skills source changes; off unless the user opts in.
     pub auto_sync: Option<bool>,
+    /// macOS only: keep the app's icon in the Dock; on unless the user turns it off.
+    pub show_in_dock: Option<bool>,
     /// Binary mtime (ms since epoch) when `version` was read; detects upgrades made outside the app.
     pub binary_modified_ms: Option<u64>,
     /// Last versions announced by a notification, so each release is announced once.

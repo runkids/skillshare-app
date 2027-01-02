@@ -84,8 +84,8 @@ configuration.
 
 Closing the app window hides it and leaves the backend running. Use the tray menu's
 **Open Skillshare App** action to restore the window. On macOS, clicking the Dock
-icon also restores it. The remote desktop port is bound to the host's `127.0.0.1`
-interface.
+icon also restores it, unless **Show in Dock** is off in **Settings → General**. The
+remote desktop port is bound to the host's `127.0.0.1` interface.
 
 With the development container running, run checks from another terminal:
 
